@@ -18,7 +18,7 @@
       hotel: 'Grand Artos Hotel & Convention',
       chooseOutlet: 'Pilih Outlet', chooseOutletSub: 'Silakan pilih outlet tempat Anda memesan.',
       welcome: 'Selamat datang', authSub: 'Isi data singkat untuk mulai memesan. Tanpa password.',
-      tabRegister: 'Daftar', tabLogin: 'Masuk (No. HP)',
+      tabRegister: 'Tamu Baru', tabLogin: 'Pernah Pesan',
       phone: 'Nomor HP', phoneHint: 'Contoh 0812xxxx. Tamu asing: gunakan kode negara, misal +65 9123 4567.',
       name: 'Nama Lengkap', room: 'Nomor Kamar', roomHint: 'Wajib untuk Room Service.',
       continue: 'Lanjutkan', loginBtn: 'Masuk',
@@ -45,7 +45,8 @@
       errNetwork: 'Koneksi bermasalah. Periksa internet lalu coba lagi.',
       errServer: 'Server sedang sibuk. Silakan coba lagi.',
       closedCannotOrder: 'Outlet sedang tutup, pesanan belum dapat dikirim.',
-      added: 'ditambahkan ke keranjang', changeType: 'Ubah tipe pesanan',
+      added: 'ditambahkan ke keranjang', changeType: 'Ubah tipe pesanan', typeChanged: 'Tipe pesanan: ',
+      incItem: 'Tambah 1', decItem: 'Kurangi 1', qtyOf: 'Jumlah', close: 'Tutup', searchLabel: 'Cari menu', categories: 'Kategori menu',
       menuChanged: 'Menu diperbarui. Silakan periksa kembali keranjang Anda.',
       invalidOutlet: 'Link outlet tidak dikenal. Silakan pilih outlet.',
       reqName: 'Nama lengkap wajib diisi.', reqPhone: 'Nomor HP tidak valid.', reqRoom: 'Nomor kamar wajib diisi.',
@@ -54,7 +55,7 @@
       hotel: 'Grand Artos Hotel & Convention',
       chooseOutlet: 'Choose Outlet', chooseOutletSub: 'Please choose the outlet you are ordering from.',
       welcome: 'Welcome', authSub: 'Fill in a few details to start ordering. No password needed.',
-      tabRegister: 'Register', tabLogin: 'Sign in (Phone)',
+      tabRegister: 'New Guest', tabLogin: 'Ordered Before',
       phone: 'Phone Number', phoneHint: 'International guests: include country code, e.g. +65 9123 4567.',
       name: 'Full Name', room: 'Room Number', roomHint: 'Required for Room Service.',
       continue: 'Continue', loginBtn: 'Sign in',
@@ -81,7 +82,8 @@
       errNetwork: 'Connection problem. Please check your internet and try again.',
       errServer: 'Server is busy. Please try again.',
       closedCannotOrder: 'The outlet is closed, your order cannot be sent yet.',
-      added: 'added to cart', changeType: 'Change order type',
+      added: 'added to cart', changeType: 'Change order type', typeChanged: 'Order type: ',
+      incItem: 'Add 1', decItem: 'Remove 1', qtyOf: 'Quantity', close: 'Close', searchLabel: 'Search menu', categories: 'Menu categories',
       menuChanged: 'The menu was updated. Please review your cart.',
       invalidOutlet: 'Unknown outlet link. Please choose an outlet.',
       reqName: 'Full name is required.', reqPhone: 'Invalid phone number.', reqRoom: 'Room number is required.',
@@ -166,6 +168,7 @@
   function api(url, opts) {
     opts = opts || {};
     var init = { method: opts.method || 'GET', headers: { 'Accept': 'application/json' }, credentials: 'same-origin', cache: 'no-store' };
+    if (opts.headers) Object.keys(opts.headers).forEach(function (k) { init.headers[k] = opts.headers[k]; });
     if (opts.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(opts.body);
@@ -190,27 +193,45 @@
     var root = $('#toastRoot');
     var el = document.createElement('div');
     el.className = 'toast ' + (type || '');
+    if (type === 'err') el.setAttribute('role', 'alert');
     el.textContent = msg;
     root.appendChild(el);
     setTimeout(function () { el.remove(); }, type === 'err' ? 5000 : 3200);
   }
+  var modalSeq = 0;
   function openModal(html, opts) {
     opts = opts || {};
     var root = $('#modalRoot');
     var wrap = document.createElement('div');
+    var id = 'mdl' + (++modalSeq);
     wrap.className = 'modal-backdrop' + (opts.sheet ? ' sheet' : '');
-    wrap.innerHTML = '<div class="modal' + (opts.wide ? ' wide' : '') + '" role="dialog" aria-modal="true">' + html + '</div>';
+    wrap.innerHTML = '<div class="modal' + (opts.wide ? ' wide' : '') + '" role="dialog" aria-modal="true" tabindex="-1">' + html + '</div>';
+    var dlg = wrap.firstChild, h = dlg.querySelector('h3');
+    if (h) { h.id = id; dlg.setAttribute('aria-labelledby', id); }
+    wrap._locked = !!opts.locked;
+    wrap._returnFocus = document.activeElement;
     if (!opts.locked) {
       wrap.addEventListener('click', function (e) { if (e.target === wrap) closeModal(wrap); });
     }
     root.appendChild(wrap);
     document.body.style.overflow = 'hidden';
+    // fokus ke dialog (pembaca layar langsung membaca judul; Tab mulai dari dalam dialog)
+    setTimeout(function () { try { dlg.focus({ preventScroll: true }); } catch (e) { dlg.focus(); } }, 30);
     return wrap;
   }
   function closeModal(wrap) {
     if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
+    if (wrap === cartModal) cartModal = null;
     if (!$('#modalRoot').children.length) document.body.style.overflow = '';
+    var rf = wrap && wrap._returnFocus;
+    if (rf && rf.focus && document.contains(rf)) { try { rf.focus({ preventScroll: true }); } catch (e) { /* */ } }
   }
+  // Esc menutup dialog teratas (kecuali dialog wajib seperti konfirmasi pesanan)
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var all = $('#modalRoot').children, top = all[all.length - 1];
+    if (top && !top._locked) { e.preventDefault(); closeModal(top); }
+  });
 
   /* ------------------------------ Render ---------------------------- */
   var app = $('#app');
@@ -224,24 +245,24 @@
       if (isRS()) {
         chips += '<button class="guest-chip" data-action="change-room">🛏️ ' + esc(t.room2) + ' ' + esc(s.lastRoom || '-') + '</button>';
       } else if (state.orderType) {
-        chips += '<button class="guest-chip" data-action="change-type" title="' + esc(t.changeType) + '">' +
+        chips += '<button class="guest-chip" data-action="change-type" aria-haspopup="dialog" aria-label="' + esc(t.changeType + ': ' + state.orderType) + '">' +
           (state.orderType === 'Dine In' ? '🍽️ Dine In' : '🛍️ Take Away') + ' ▾</button>';
       }
     }
     return '<header class="app-header"><div class="container">' +
       '<div class="bar">' +
-        '<div class="brand"><img src="assets/icons/icon-192.png" alt="" width="36" height="36">' +
-          '<div class="brand-text"><div class="t1">' + esc(state.outlet || t.hotel) + '</div><div class="t2">' + esc(t.hotel) + '</div></div></div>' +
+        '<div class="brand"><img src="assets/icons/icon-96.png?v=2" alt="" width="36" height="36">' +
+          '<div class="brand-text">' + (withNav ? '<h1 class="t1">' : '<div class="t1">') + esc(state.outlet || t.hotel) + (withNav ? '</h1>' : '</div>') + '<div class="t2">' + esc(t.hotel) + '</div></div></div>' +
         '<div class="spacer"></div>' +
         '<div class="lang-toggle" role="group" aria-label="Language">' +
-          '<button data-action="lang" data-lang="id" class="' + (state.lang === 'id' ? 'active' : '') + '">ID</button>' +
-          '<button data-action="lang" data-lang="en" class="' + (state.lang === 'en' ? 'active' : '') + '">EN</button>' +
+          '<button data-action="lang" data-lang="id" lang="id" aria-label="Bahasa Indonesia" aria-pressed="' + (state.lang === 'id') + '" class="' + (state.lang === 'id' ? 'active' : '') + '">ID</button>' +
+          '<button data-action="lang" data-lang="en" lang="en" aria-label="English" aria-pressed="' + (state.lang === 'en') + '" class="' + (state.lang === 'en' ? 'active' : '') + '">EN</button>' +
         '</div>' +
       '</div>' +
       (chips ? '<div class="row wrap" style="padding-bottom:8px">' + chips + '</div>' : '') +
       (withNav ? '<nav class="tabs">' +
-        '<button class="tab ' + (state.view === 'menu' ? 'active' : '') + '" data-action="view" data-view="menu">' + esc(t.tabMenu) + '</button>' +
-        '<button class="tab ' + (state.view === 'orders' ? 'active' : '') + '" data-action="view" data-view="orders">' + esc(t.tabOrders) + '</button>' +
+        '<button class="tab ' + (state.view === 'menu' ? 'active' : '') + '"' + (state.view === 'menu' ? ' aria-current="page"' : '') + ' data-action="view" data-view="menu">' + esc(t.tabMenu) + '</button>' +
+        '<button class="tab ' + (state.view === 'orders' ? 'active' : '') + '"' + (state.view === 'orders' ? ' aria-current="page"' : '') + ' data-action="view" data-view="orders">' + esc(t.tabOrders) + '</button>' +
       '</nav>' : '') +
     '</div></header>';
   }
@@ -275,9 +296,18 @@
         }).join('') + '</div></div>';
   }
 
+  /** Simpan isian form daftar/masuk agar tidak hilang saat ganti bahasa atau tab. */
+  function captureAuthDraft() {
+    var f = $('#authForm');
+    if (!f) return;
+    var d = state.authDraft || {};
+    ['phone', 'name', 'room_number'].forEach(function (n) { var el = f.elements.namedItem(n); if (el) d[n] = el.value; });
+    state.authDraft = d;
+  }
   function renderAuth() {
     var t = T();
-    var s = lsGet(LS_SESSION, null) || {};
+    var saved = lsGet(LS_SESSION, null) || {}, dr = state.authDraft || {};
+    var s = { phone: dr.phone != null ? dr.phone : saved.phone, name: dr.name != null ? dr.name : saved.name, lastRoom: dr.room_number != null ? dr.room_number : saved.lastRoom };
     var isLogin = state.authTab === 'login';
     app.innerHTML = headerHTML(false) +
       '<div class="guest-hero"><div class="container narrow"><p>' + esc(t.welcome) + '</p><h1>' + esc(state.outlet) + '</h1>' +
@@ -285,14 +315,14 @@
       '<div class="container narrow" style="margin-top:-14px">' +
         '<div class="card">' +
           '<div class="seg" style="width:100%;margin-bottom:14px">' +
-            '<button style="flex:1" class="' + (!isLogin ? 'active' : '') + '" data-action="auth-tab" data-tab="register">' + esc(t.tabRegister) + '</button>' +
-            '<button style="flex:1" class="' + (isLogin ? 'active' : '') + '" data-action="auth-tab" data-tab="login">' + esc(t.tabLogin) + '</button>' +
+            '<button type="button" style="flex:1" aria-pressed="' + !isLogin + '" class="' + (!isLogin ? 'active' : '') + '" data-action="auth-tab" data-tab="register">' + esc(t.tabRegister) + '</button>' +
+            '<button type="button" style="flex:1" aria-pressed="' + isLogin + '" class="' + (isLogin ? 'active' : '') + '" data-action="auth-tab" data-tab="login">' + esc(t.tabLogin) + '</button>' +
           '</div>' +
           '<form id="authForm" class="stack" novalidate>' +
-            '<label class="field"><span>' + esc(t.phone) + '</span><input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="25" value="' + esc(s.phone || '') + '" placeholder="0812 3456 7890"><div class="hint">' + esc(t.phoneHint) + '</div></label>' +
+            '<label class="field"><span>' + esc(t.phone) + '</span><input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="25" aria-describedby="phoneHint" value="' + esc(s.phone || '') + '" placeholder="0812 3456 7890"><div class="hint" id="phoneHint">' + esc(t.phoneHint) + '</div></label>' +
             (!isLogin ? '<label class="field"><span>' + esc(t.name) + '</span><input class="input" name="name" autocomplete="name" required maxlength="120" value="' + esc(s.name || '') + '"></label>' : '') +
-            (isRS() ? '<label class="field"><span>' + esc(t.room) + '</span><input class="input" name="room_number" required maxlength="20" inputmode="text" autocapitalize="characters" value="' + esc(s.lastRoom || '') + '" placeholder="508"><div class="hint">' + esc(t.roomHint) + '</div></label>' : '') +
-            '<div class="error-text" id="authErr" hidden></div>' +
+            (isRS() ? '<label class="field"><span>' + esc(t.room) + '</span><input class="input" name="room_number" required maxlength="20" inputmode="text" autocapitalize="characters" aria-describedby="roomHint" value="' + esc(s.lastRoom || '') + '" placeholder="508"><div class="hint" id="roomHint">' + esc(t.roomHint) + '</div></label>' : '') +
+            '<div class="error-text" id="authErr" role="alert" hidden></div>' +
             '<button class="btn gold lg block" type="submit">' + esc(isLogin ? t.loginBtn : t.continue) + '</button>' +
           '</form>' +
         '</div>' +
@@ -323,11 +353,13 @@
     btn.innerHTML = '<span class="spinner"></span>';
     api('api/auth_guest.php', { method: 'POST', body: data }).then(function (p) {
       saveSession({ phone: p.phone, name: p.name, lastRoom: data.room_number || p.last_room || null, preferredLang: state.lang, token: p.guest_token });
+      state.authDraft = null;
       render();
     }).catch(function (ex) {
       err.textContent = ex.message; err.hidden = false;
       btn.disabled = false; btn.textContent = state.authTab === 'login' ? t.loginBtn : t.continue;
       if (ex.status === 404 && data.mode === 'login') {
+        captureAuthDraft();
         state.authTab = 'register';
         setTimeout(function () { render(); var e2 = $('#authErr'); if (e2) { e2.textContent = ex.message; e2.hidden = false; } }, 0);
       }
@@ -367,9 +399,9 @@
     app.innerHTML = headerHTML(true) +
       '<main class="container">' + closed +
         '<div class="menu-toolbar">' +
-          '<div class="search"><span class="ico">🔍</span><input class="input" id="searchInput" type="search" placeholder="' + esc(t.search) + '" value="' + esc(state.search) + '" autocomplete="off"></div>' +
-          '<div class="chips" style="margin-top:10px">' + cats.map(function (c) {
-            return '<button class="chip ' + (state.category === c ? 'active' : '') + '" data-action="cat" data-cat="' + esc(c) + '">' +
+          '<div class="search" role="search"><span class="ico" aria-hidden="true">🔍</span><input class="input" id="searchInput" type="search" aria-label="' + esc(t.searchLabel) + '" placeholder="' + esc(t.search) + '" value="' + esc(state.search) + '" autocomplete="off"></div>' +
+          '<div class="chips" style="margin-top:10px" role="group" aria-label="' + esc(t.categories) + '">' + cats.map(function (c) {
+            return '<button class="chip ' + (state.category === c ? 'active' : '') + '" aria-pressed="' + (state.category === c) + '" data-action="cat" data-cat="' + esc(c) + '">' +
               esc(c === 'ALL' ? t.all : t.cat[c]) + '</button>';
           }).join('') + '</div>' +
         '</div>' +
@@ -389,11 +421,11 @@
     var q = qtyInCart(m.id);
     var canOrder = isOpen() && m.is_available;
     var action;
-    if (!m.is_available) action = '<span class="badge red">' + esc(t.soldOut) + ' / Sold Out</span>';
-    else if (q > 0) action = '<div class="qty"><button data-action="dec" data-id="' + m.id + '" aria-label="-">−</button><span>' + q + '</span><button data-action="inc" data-id="' + m.id + '" aria-label="+"' + (canOrder ? '' : ' disabled') + '>+</button></div>';
-    else action = '<button class="add-btn" data-action="inc" data-id="' + m.id + '"' + (canOrder ? '' : ' disabled') + '>+ ' + esc(t.add) + '</button>';
+    if (!m.is_available) action = '<span class="badge red">' + esc(t.soldOut) + '</span>';
+    else if (q > 0) action = '<div class="qty" role="group" aria-label="' + esc(t.qtyOf + ' ' + m.name) + '"><button data-action="dec" data-id="' + m.id + '" aria-label="' + esc(t.decItem + ' ' + m.name) + '">−</button><span aria-live="polite">' + q + '</span><button data-action="inc" data-id="' + m.id + '" aria-label="' + esc(t.incItem + ' ' + m.name) + '"' + (canOrder ? '' : ' disabled') + '>+</button></div>';
+    else action = '<button class="add-btn" data-action="inc" data-id="' + m.id + '" aria-label="' + esc(t.add + ' ' + m.name) + '"' + (canOrder ? '' : ' disabled') + '>+ ' + esc(t.add) + '</button>';
     var img = m.image_url
-      ? '<img src="' + esc(m.image_url) + '" alt="" loading="lazy" onerror="this.parentNode.textContent=\'' + (CAT_ICON[m.category] || '🍽️') + '\'">'
+      ? '<img src="' + esc(thumbUrl(m.image_url)) + '" data-full="' + esc(m.image_url) + '" data-ico="' + (CAT_ICON[m.category] || '🍽️') + '" alt="" loading="lazy" decoding="async" width="92" height="92">'
       : (CAT_ICON[m.category] || '🍽️');
     return '<div class="menu-card' + (m.is_available ? '' : ' soldout') + '">' +
       '<div class="thumb">' + img + '</div>' +
@@ -401,6 +433,18 @@
         (m.description ? '<div class="desc">' + esc(m.description) + '</div>' : '') +
         '<div class="foot"><span class="price">' + fmt(m.price) + '</span>' + action + '</div></div></div>';
   }
+
+  /** Foto menu versi kecil (dibuat otomatis saat upload). Foto lama tanpa versi kecil → otomatis pakai foto asli. */
+  var noThumb = {}; // foto lama tanpa thumbnail: cukup sekali 404, selanjutnya langsung pakai foto asli
+  function thumbUrl(u) { return !noThumb[u] && /^uploads\/menus\/menu_[A-Za-z0-9_]+\.jpg$/.test(u) && !/_t\.jpg$/.test(u) ? u.replace(/\.jpg$/, '_t.jpg') : u; }
+  // Gagal memuat foto: coba foto asli dulu, kalau tetap gagal tampilkan ikon kategori.
+  document.addEventListener('error', function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.hasAttribute('data-ico')) return;
+    var full = img.getAttribute('data-full');
+    if (full && img.getAttribute('src') !== full) { noThumb[full] = true; img.setAttribute('src', full); return; }
+    if (img.parentNode) img.parentNode.textContent = img.getAttribute('data-ico');
+  }, true);
 
   function renderMenuList() {
     var t = T();
@@ -482,7 +526,7 @@
   var cartModal = null;
   function openCart() {
     if (cartModal) closeModal(cartModal);
-    cartModal = openModal('<div class="modal-head"><h3>' + esc(T().cart) + '</h3><button class="icon-btn" data-action="close-cart" aria-label="Close">✕</button></div>' +
+    cartModal = openModal('<div class="modal-head"><h3>' + esc(T().cart) + '</h3><button class="icon-btn" data-action="close-cart" aria-label="' + esc(T().close) + '">✕</button></div>' +
       '<div class="modal-body" id="cartBody"></div><div class="modal-foot" id="cartFoot"></div>', { sheet: true });
     renderCartContent();
   }
@@ -510,10 +554,10 @@
         if (!m) return '';
         return '<div class="cart-line"><div class="grow"><div class="bold">' + esc(m.name) + '</div>' +
           '<div class="small muted">' + fmt(m.price) + '</div>' +
-          '<input class="input sm note" data-note-index="' + i + '" maxlength="255" placeholder="' + esc(t.itemNote) + '" value="' + esc(c.note || '') + '"></div>' +
+          '<input class="input sm note" data-note-index="' + i + '" maxlength="255" aria-label="' + esc(t.itemNote + ' — ' + m.name) + '" placeholder="' + esc(t.itemNote) + '" value="' + esc(c.note || '') + '"></div>' +
           '<div class="right"><div class="bold">' + fmt(m.price * c.qty) + '</div><div class="qty" style="margin-top:6px">' +
-            '<button data-action="line-dec" data-index="' + i + '">−</button><span>' + c.qty + '</span>' +
-            '<button data-action="line-inc" data-index="' + i + '"' + (m.is_available ? '' : ' disabled') + '>+</button></div></div></div>';
+            '<button data-action="line-dec" data-index="' + i + '" aria-label="' + esc(t.decItem + ' ' + m.name) + '">−</button><span>' + c.qty + '</span>' +
+            '<button data-action="line-inc" data-index="' + i + '" aria-label="' + esc(t.incItem + ' ' + m.name) + '"' + (m.is_available ? '' : ' disabled') + '>+</button></div></div></div>';
       }).join('') +
       '<div class="stack" style="margin-top:12px">' + typeBlock +
         '<label class="field"><span>' + esc(t.globalNote) + '</span><textarea class="input" id="globalNote" maxlength="500">' + esc(lsGet('gahc_note_' + state.outlet, '') || '') + '</textarea></label>' +
@@ -628,7 +672,7 @@
   function loadOrders() {
     if (!state.session) return Promise.resolve();
     state.ordersLoading = true;
-    return api('api/orders.php?guest_phone=' + encodeURIComponent(state.session.phone) + '&guest_token=' + encodeURIComponent(state.session.token))
+    return api('api/orders.php?guest=1', { headers: { 'X-Guest-Phone': state.session.phone, 'X-Guest-Token': state.session.token } })
       .then(function (d) { state.orders = d.orders || []; state.ordersLoading = false; renderOrders(); })
       .catch(function (e) {
         state.ordersLoading = false;
@@ -677,7 +721,7 @@
   function showAccountMenu() {
     var t = T();
     var s = state.session;
-    var w = openModal('<div class="modal-head"><h3>' + esc(t.account) + '</h3><button class="icon-btn" data-close>✕</button></div>' +
+    var w = openModal('<div class="modal-head"><h3>' + esc(t.account) + '</h3><button class="icon-btn" data-close aria-label="' + esc(t.close) + '">✕</button></div>' +
       '<div class="modal-body"><p class="bold" style="margin:0">' + esc(s.name) + '</p><p class="muted" style="margin:2px 0 0">' + esc(s.phone) + '</p></div>' +
       '<div class="modal-foot"><button class="btn ghost" data-close>' + esc(t.ok) + '</button><button class="btn red" data-logout>' + esc(t.logout) + '</button></div>', { sheet: true });
     w.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { closeModal(w); }); });
@@ -690,10 +734,32 @@
     });
   }
 
+  function chooseType() {
+    var t = T();
+    var w = openModal('<div class="modal-head"><h3>' + esc(t.changeType) + '</h3><button class="icon-btn" data-close aria-label="' + esc(t.close) + '">✕</button></div>' +
+      '<div class="modal-body"><div class="type-choice" style="margin:0">' +
+        '<button data-type="Dine In" aria-pressed="' + (state.orderType === 'Dine In') + '"' + (state.orderType === 'Dine In' ? ' style="border-color:var(--gold)"' : '') + '><span class="ico" aria-hidden="true">🍽️</span>' + esc(t.dineIn) + '</button>' +
+        '<button data-type="Take Away" aria-pressed="' + (state.orderType === 'Take Away') + '"' + (state.orderType === 'Take Away' ? ' style="border-color:var(--gold)"' : '') + '><span class="ico" aria-hidden="true">🛍️</span>' + esc(t.takeAway) + '</button>' +
+      '</div></div>', { sheet: true });
+    w.querySelector('[data-close]').addEventListener('click', function () { closeModal(w); });
+    w.querySelectorAll('[data-type]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var v = b.getAttribute('data-type');
+        closeModal(w);
+        if (v === state.orderType) return;
+        state.orderType = v;
+        ssSet('gahc_type_' + state.outlet, v);
+        invalidateRequestId();
+        render();
+        toast(t.typeChanged + v, 'ok');
+      });
+    });
+  }
+
   function changeRoom() {
     var t = T();
-    var w = openModal('<div class="modal-head"><h3>' + esc(t.changeRoom) + '</h3><button class="icon-btn" data-close>✕</button></div>' +
-      '<div class="modal-body"><input class="input" id="roomInp" maxlength="20" autocapitalize="characters" value="' + esc(state.session.lastRoom || '') + '"></div>' +
+    var w = openModal('<div class="modal-head"><h3>' + esc(t.changeRoom) + '</h3><button class="icon-btn" data-close aria-label="' + esc(t.close) + '">✕</button></div>' +
+      '<div class="modal-body"><input class="input" id="roomInp" maxlength="20" autocapitalize="characters" aria-label="' + esc(t.room) + '" value="' + esc(state.session.lastRoom || '') + '"></div>' +
       '<div class="modal-foot"><button class="btn gold" data-save>' + esc(t.ok) + '</button></div>', { sheet: true });
     w.querySelector('[data-close]').addEventListener('click', function () { closeModal(w); });
     w.querySelector('[data-save]').addEventListener('click', function () {
@@ -710,25 +776,20 @@
     var a = el.getAttribute('data-action');
     switch (a) {
       case 'lang':
+        captureAuthDraft();
         state.lang = el.getAttribute('data-lang');
         lsSet(LS_LANG, state.lang);
         if (state.session) { state.session.preferredLang = state.lang; saveSession(state.session); }
         render();
         if (cartModal) { closeCart(); openCart(); }
         break;
-      case 'auth-tab': state.authTab = el.getAttribute('data-tab'); render(); break;
+      case 'auth-tab': captureAuthDraft(); state.authTab = el.getAttribute('data-tab'); render(); break;
       case 'set-type':
         state.orderType = el.getAttribute('data-type');
         ssSet('gahc_type_' + state.outlet, state.orderType);
         render();
         break;
-      case 'change-type':
-        state.orderType = state.orderType === 'Dine In' ? 'Take Away' : 'Dine In';
-        ssSet('gahc_type_' + state.outlet, state.orderType);
-        invalidateRequestId();
-        render();
-        toast(state.orderType);
-        break;
+      case 'change-type': chooseType(); break;
       case 'cart-type':
         state.orderType = el.getAttribute('data-type');
         ssSet('gahc_type_' + state.outlet, state.orderType);

@@ -1,7 +1,7 @@
 <?php
 /**
  * /api/orders.php
- *  GET  ?guest_phone=..&guest_token=..                      (tamu)  riwayat "Pesanan Saya"
+ *  GET  ?guest=1 + header X-Guest-Phone/X-Guest-Token     (tamu)  riwayat "Pesanan Saya" (query guest_phone/guest_token tetap didukung)
  *  GET  ?after_id=120&outlet=ALL&status=ACTIVE&date=Y-m-d   (staff) Smart Polling dashboard (5 detik)
  *  GET  ?scope=report&date_from&date_to&outlet&order_type&status&q (staff) laporan transaksi
  *  GET  ?action=export&...                                  (staff) export CSV
@@ -141,9 +141,12 @@ function report_where(array $q, string $outletScope): array
 /* ============================== GET ============================== */
 if ($method === 'GET') {
     // ---------- Tamu: Pesanan Saya ----------
-    if (isset($_GET['guest_phone'])) {
-        $phone = normalize_phone($_GET['guest_phone']);
-        if ($phone === null || !verify_guest_token($phone, $_GET['guest_token'] ?? '')) {
+    // Header X-Guest-Phone/X-Guest-Token (versi baru: tidak tercatat di log akses server); query string tetap didukung.
+    $guestPhoneRaw = (string) ($_SERVER['HTTP_X_GUEST_PHONE'] ?? ($_GET['guest_phone'] ?? ''));
+    if ($guestPhoneRaw !== '' || isset($_GET['guest'])) {
+        $phone = normalize_phone($guestPhoneRaw);
+        $guestToken = (string) ($_SERVER['HTTP_X_GUEST_TOKEN'] ?? ($_GET['guest_token'] ?? ''));
+        if ($phone === null || !verify_guest_token($phone, $guestToken)) {
             json_error('Sesi tamu tidak valid. Silakan masuk kembali.', 403);
         }
         $st = $pdo->prepare('SELECT * FROM orders WHERE guest_phone = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)

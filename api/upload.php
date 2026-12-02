@@ -108,6 +108,16 @@ if ($type === 'menu') {
     imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $w, $h);
     $filename = $name . '.jpg';
     $ok = imagejpeg($dst, $dir . '/' . $filename, 82);
+    // Thumbnail persegi 240px untuk daftar menu tamu (tampil 92px) — hemat kuota & lebih cepat dimuat.
+    if ($ok) {
+        $side = min($newW, $newH);
+        $th = imagecreatetruecolor(240, 240);
+        imagecopyresampled($th, $dst, 0, 0, (int) (($newW - $side) / 2), (int) (($newH - $side) / 2), 240, 240, $side, $side);
+        if (imagejpeg($th, $dir . '/' . $name . '_t.jpg', 78)) {
+            @chmod($dir . '/' . $name . '_t.jpg', 0644);
+        }
+        imagedestroy($th);
+    }
 } else {
     imagealphablending($dst, false);
     imagesavealpha($dst, true);
