@@ -286,6 +286,8 @@ button.guest-chip:hover { background: rgba(255, 255, 255, .15); }
 .ocard .head { padding: 12px 14px 8px; display: flex; gap: 8px; align-items: flex-start; }
 .ocard .code { font-weight: 800; font-size: 17px; color: var(--navy); letter-spacing: .02em; }
 button.code { border: 0; background: none; padding: 0; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; }
+button.linklike { border: 0; background: none; padding: 0; color: var(--navy); text-align: left; cursor: pointer; font: inherit; font-weight: 700; text-decoration: underline dotted; text-underline-offset: 3px; }
+button.linklike:hover { color: var(--gold-dark, #7a5c1f); }
 .ocard .body { padding: 0 14px 10px; }
 .ocard .items { margin: 8px 0; padding: 8px 10px; background: #faf7f1; border-radius: 10px; }
 .ocard .item { display: flex; gap: 8px; padding: 3px 0; font-size: 14px; }

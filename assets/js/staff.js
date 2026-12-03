@@ -598,7 +598,7 @@
     if (!r.view) r.view = 'summary';
     if (!r.type) r.type = 'ALL';
     v.innerHTML = '<div class="row wrap" style="margin-top:16px"><h2 class="section-title spacer" style="margin:0">Laporan</h2>' +
-        '<div class="seg" id="rView"><button data-v="summary">📊 Rekap</button><button data-v="tx">🧾 Transaksi</button></div></div>' +
+        '<div class="seg" id="rView"><button data-v="summary">📊 Rekap</button><button data-v="tx">🧾 Transaksi</button><button data-v="guests">👤 Tamu</button></div></div>' +
       '<div class="card" style="margin-top:12px"><div class="grid grid-4">' +
         '<label class="field"><span>Periode</span><select class="input sm" id="rPreset">' +
           REPORT_PRESETS.map(function (p) { return '<option value="' + p[0] + '"' + (r.preset === p[0] ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('') + '</select></label>' +
@@ -618,12 +618,17 @@
         '<select class="input sm" id="rDelim" style="width:auto" title="Pemisah CSV"><option value="semicolon">Excel Indonesia (;)</option><option value="comma">CSV standar (,)</option></select>' +
         '<button class="btn ghost sm" id="rCsvSum">⬇ Rekap CSV</button>' +
         '<button class="btn ghost sm" id="rCsv">⬇ Transaksi CSV</button>' +
+        '<button class="btn ghost sm" id="rCsvGuest">⬇ Tamu CSV</button>' +
         '<button class="btn gold sm" id="rPrint">🖨 Cetak / PDF</button>' +
       '</div></div>' +
       '<div id="rBody" style="margin-top:14px"></div>';
 
     function syncView() {
-      $$('#rView button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-v') === r.view); });
+      $$('#rView button').forEach(function (b) {
+        var on = b.getAttribute('data-v') === r.view;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
       $$('.rtx-only').forEach(function (el) { el.style.display = r.view === 'tx' ? '' : 'none'; });
     }
     function read() {
@@ -658,12 +663,17 @@
       read();
       downloadFile('api/reports.php?action=export&' + qs() + '&delim=' + $('#rDelim').value, 'rekap-smart-order-' + r.from + '_sd_' + r.to + '.csv', this);
     };
+    $('#rCsvGuest').onclick = function () {
+      read();
+      downloadFile('api/reports.php?action=guests_export&' + qs() + '&delim=' + $('#rDelim').value, 'laporan-tamu-' + r.from + '_sd_' + r.to + '.csv', this);
+    };
     $('#rPrint').onclick = function () {
       read();
       var btn = this; busy(btn, true);
-      api('api/reports.php?' + qs()).then(function (d) {
+      var isGuest = r.view === 'guests';
+      api('api/reports.php?' + (isGuest ? 'action=guests&' : '') + qs()).then(function (d) {
         var pa = $('#printArea');
-        pa.innerHTML = '<div class="report-print">' + reportPrintHTML(d) + '</div>';
+        pa.innerHTML = '<div class="report-print">' + (isGuest ? guestPrintHTML(d) : reportPrintHTML(d)) + '</div>';
         setTimeout(function () { window.print(); setTimeout(function () { pa.innerHTML = ''; }, 1000); }, 100);
       }).catch(function (e) { toast(e.message, 'err'); }).then(function () { busy(btn, false); });
     };
@@ -678,6 +688,7 @@
     if (!body || !r.qs) return;
     body.innerHTML = '<div class="skeleton" style="height:120px"></div>';
     if (r.view === 'tx') { loadTransactions(body); return; }
+    if (r.view === 'guests') { loadGuests(body); return; }
     api('api/reports.php?' + r.qs()).then(function (d) {
       r.summary = d;
       body.innerHTML = reportSummaryHTML(d);
@@ -836,6 +847,162 @@
     if (d.cancel_reasons.length) html += sec('Alasan Pembatalan', t(['Alasan', '>Jumlah', '>Nilai'], d.cancel_reasons.map(function (x) {
       return '<tr><td>' + esc(x.reason) + '</td><td class="r">' + num(x.count) + '</td><td class="r">' + fmt(x.value) + '</td></tr>';
     })));
+    html += '<div class="rp-sign"><div>Dibuat oleh,<br><br><br>( ' + esc(d.generated_by) + ' )</div><div>Diperiksa oleh,<br><br><br>( ........................ )</div><div>Mengetahui,<br><br><br>( FBM / Accounting )</div></div>';
+    return html;
+  }
+
+
+  /* ---------- laporan tamu ---------- */
+  var GUEST_SORTS = [['omzet', 'Belanja terbesar'], ['orders', 'Pesanan terbanyak'], ['last', 'Terakhir pesan'], ['name', 'Nama A–Z'], ['avg', 'Rata-rata/pesanan']];
+  var GUEST_SHOW = 300;
+  function guestStatus(g) {
+    if (!g.orders) return '<span class="badge grey">Batal semua</span>';
+    return g.is_new ? '<span class="badge gold">Baru</span>' : '<span class="badge blue">Kembali</span>';
+  }
+  function loadGuests(body) {
+    var r = state.report;
+    if (!r.gq) r.gq = { q: '', sort: 'omzet', st: 'ALL' };
+    api('api/reports.php?action=guests&' + r.qs()).then(function (d) {
+      r.guests = d;
+      var s = d.summary;
+      var head = '<div class="banner info small">Periode <b>' + esc(periodLabel(d)) + '</b> (' + d.days + ' hari) · ' +
+        esc(d.outlet === 'ALL' ? 'Semua outlet' : d.outlet) + (d.order_type !== 'ALL' ? ' · ' + esc(d.order_type) : '') +
+        ' · Tamu dihitung per nomor HP. <b>Baru</b> = pesanan pertamanya (di outlet mana pun) jatuh di periode ini.</div>';
+      if (!d.guests.length) { body.innerHTML = head + '<div class="empty" style="margin-top:14px">Tidak ada tamu yang memesan pada periode ini.</div>'; return; }
+      var top = s.top_guest;
+      var kpi = '<div class="grid grid-4" style="margin-top:12px">' +
+        '<div class="kpi blue"><div class="l">Tamu Unik</div><div class="v">' + num(s.guests) + '</div><div class="tiny muted">punya pesanan valid</div></div>' +
+        '<div class="kpi gold"><div class="l">Tamu Baru</div><div class="v">' + num(s.new_guests) + '</div><div class="tiny muted">' + pct(s.new_rate) + ' dari tamu unik</div></div>' +
+        '<div class="kpi green"><div class="l">Tamu Kembali</div><div class="v">' + num(s.returning_guests) + '</div><div class="tiny muted">pernah pesan sebelum periode</div></div>' +
+        '<div class="kpi"><div class="l">Rata-rata Belanja / Tamu</div><div class="v" style="font-size:20px">' + fmt(s.avg_spend_per_guest) + '</div><div class="tiny muted">' + num(s.avg_orders_per_guest) + ' pesanan / tamu</div></div>' +
+        '<div class="kpi"><div class="l">Pesan 2x atau Lebih</div><div class="v">' + num(s.repeat_guests) + '</div><div class="tiny muted">di periode ini</div></div>' +
+        '<div class="kpi"><div class="l">Omzet dari Tamu</div><div class="v" style="font-size:20px">' + fmt(s.omzet) + '</div><div class="tiny muted">' + num(s.orders) + ' pesanan valid</div></div>' +
+        '<div class="kpi" style="grid-column:span 2"><div class="l">Tamu dengan Belanja Terbesar</div><div class="v" style="font-size:18px">' + (top ? esc(top.name) : '-') + '</div>' +
+          '<div class="tiny muted">' + (top ? esc(top.phone) + ' · ' + num(top.orders) + ' pesanan · ' + fmt(top.omzet) : '') + '</div></div>' +
+        '</div>';
+      if (s.cancel_only_guests) kpi += '<div class="small muted" style="margin-top:8px">' + num(s.cancel_only_guests) + ' tamu lain hanya punya pesanan yang dibatalkan (tidak dihitung sebagai tamu unik).</div>';
+
+      var f = d.frequency, fMax = Math.max(f['1'], f['2'], f['3-5'], f['6+']);
+      var freqT = tableHTML(['Frekuensi pesan', '>Tamu', ''], [['1', '1 kali'], ['2', '2 kali'], ['3-5', '3–5 kali'], ['6+', '6 kali atau lebih']].map(function (x) {
+        return '<tr><td>' + x[1] + '</td><td class="right bold">' + num(f[x[0]]) + '</td><td style="min-width:110px">' + meter(f[x[0]], fMax) + '</td></tr>';
+      }));
+      var oMax = d.by_outlet.reduce(function (m, x) { return Math.max(m, x.guests); }, 0);
+      var outT = d.by_outlet.length ? tableHTML(['Outlet', '>Tamu', ''], d.by_outlet.map(function (x) {
+        return '<tr><td>' + esc(x.outlet) + '</td><td class="right bold">' + num(x.guests) + '</td><td style="min-width:110px">' + meter(x.guests, oMax) + '</td></tr>';
+      })) : '<div class="empty small">Belum ada data.</div>';
+
+      var g = r.gq;
+      var tools = '<div class="row wrap" style="gap:8px;margin-bottom:10px">' +
+        '<input class="input sm" id="gQ" placeholder="Cari nama, no. HP, kamar, menu…" value="' + esc(g.q) + '" style="flex:1;min-width:200px" aria-label="Cari tamu">' +
+        '<select class="input sm" id="gSt" style="width:auto" aria-label="Filter status tamu">' + [['ALL', 'Semua tamu'], ['NEW', 'Tamu baru'], ['RET', 'Tamu kembali'], ['CXL', 'Batal semua']]
+          .map(function (x) { return '<option value="' + x[0] + '"' + (g.st === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
+        '<select class="input sm" id="gSort" style="width:auto" aria-label="Urutkan">' + GUEST_SORTS
+          .map(function (x) { return '<option value="' + x[0] + '"' + (g.sort === x[0] ? ' selected' : '') + '>Urut: ' + x[1] + '</option>'; }).join('') + '</select></div>';
+
+      body.innerHTML = head + kpi +
+        '<div class="stack" style="margin-top:14px">' +
+          '<div class="grid grid-2">' + card('Frekuensi Pesan per Tamu', freqT, 'pesanan valid di periode') + card('Tamu per Outlet', outT, 'satu tamu bisa di beberapa outlet') + '</div>' +
+          card('Daftar Tamu', tools + '<div id="gList"></div>', num(d.guests.length) + ' tamu' + (d.truncated ? ' (dibatasi 5.000)' : '')) +
+        '</div>' +
+        '<div class="tiny muted center" style="margin-top:10px">Dibuat ' + esc(dmy(d.generated_at) + ' ' + hm(d.generated_at)) + ' oleh ' + esc(d.generated_by) + '</div>';
+
+      var t;
+      $('#gQ').oninput = function () { var el = this; clearTimeout(t); t = setTimeout(function () { g.q = el.value.trim(); renderGuestList(); }, 200); };
+      $('#gSt').onchange = function () { g.st = this.value; renderGuestList(); };
+      $('#gSort').onchange = function () { g.sort = this.value; renderGuestList(); };
+      renderGuestList();
+    }).catch(function (e) { body.innerHTML = '<div class="banner warn">' + esc(e.message) + '</div>'; });
+  }
+  function renderGuestList() {
+    var r = state.report, d = r.guests, g = r.gq, box = $('#gList');
+    if (!box || !d) return;
+    var q = g.q.toLowerCase();
+    var list = d.guests.filter(function (x) {
+      if (g.st === 'NEW' && !(x.orders && x.is_new)) return false;
+      if (g.st === 'RET' && !(x.orders && !x.is_new)) return false;
+      if (g.st === 'CXL' && x.orders) return false;
+      if (!q) return true;
+      return [x.name, x.master_name, x.phone, x.last_room, x.fav_menu, x.fav_outlet].concat(x.aliases)
+        .some(function (v) { return v && String(v).toLowerCase().indexOf(q) !== -1; });
+    });
+    var cmp = {
+      omzet: function (a, b) { return b.omzet - a.omzet || b.orders - a.orders; },
+      orders: function (a, b) { return b.orders - a.orders || b.omzet - a.omzet; },
+      last: function (a, b) { return a.last_at < b.last_at ? 1 : a.last_at > b.last_at ? -1 : 0; },
+      name: function (a, b) { return String(a.name).localeCompare(String(b.name), 'id'); },
+      avg: function (a, b) { return b.avg_order - a.avg_order; },
+    }[g.sort] || function () { return 0; };
+    list = list.slice().sort(cmp);
+    if (!list.length) { box.innerHTML = '<div class="empty small">Tidak ada tamu yang cocok.</div>'; return; }
+    var shown = list.slice(0, GUEST_SHOW);
+    var omzetMax = list.reduce(function (m, x) { return Math.max(m, x.omzet); }, 0);
+    box.innerHTML = tableHTML(['#', 'Tamu', 'Status', '>Pesanan', '>Omzet', '>Rata-rata', 'Terakhir', 'Outlet / Menu favorit'], shown.map(function (x, i) {
+      return '<tr><td class="muted">' + (i + 1) + '</td>' +
+        '<td><button type="button" class="linklike bold" data-g="' + esc(x.phone) + '">' + esc(x.name || '(tanpa nama)') + '</button>' +
+          '<div class="tiny muted">' + esc(x.phone) + (x.last_room ? ' · Kamar ' + esc(x.last_room) : '') + (x.aliases.length ? ' · alias: ' + esc(x.aliases.join(', ')) : '') + '</div></td>' +
+        '<td>' + guestStatus(x) + '</td>' +
+        '<td class="right"><b>' + num(x.orders) + '</b>' + (x.cancelled ? '<div class="tiny muted">' + num(x.cancelled) + ' batal</div>' : '') + '</td>' +
+        '<td class="right nowrap" style="min-width:110px"><b>' + fmt(x.omzet) + '</b>' + meter(x.omzet, omzetMax) + '</td>' +
+        '<td class="right nowrap">' + fmt(x.avg_order) + '</td>' +
+        '<td class="nowrap small">' + esc(dmy(x.last_at)) + '<br><span class="muted">' + esc(hm(x.last_at)) + '</span></td>' +
+        '<td class="small">' + esc(x.fav_outlet || '-') + (x.fav_menu ? '<div class="muted">' + esc(x.fav_menu) + ' ×' + num(x.fav_menu_qty) + '</div>' : '') + '</td></tr>';
+    })) + (list.length > GUEST_SHOW ? '<div class="banner warn small" style="margin-top:8px">Menampilkan ' + num(GUEST_SHOW) + ' dari ' + num(list.length) + ' tamu. Persempit pencarian atau gunakan Tamu CSV untuk data lengkap.</div>' : '');
+    $$('[data-g]', box).forEach(function (b) {
+      b.onclick = function () {
+        var phone = b.getAttribute('data-g');
+        var x = d.guests.filter(function (y) { return y.phone === phone; })[0];
+        if (x) showGuestDetail(x);
+      };
+    });
+  }
+  function showGuestDetail(x) {
+    var types = Object.keys(x.types).map(function (k) { return k + ' ' + x.types[k] + '×'; }).join(' · ') || '-';
+    function row(l, v) { return '<tr><td class="muted small" style="width:42%">' + esc(l) + '</td><td>' + v + '</td></tr>'; }
+    var w = modal('<div class="modal-head"><h3>👤 ' + esc(x.name || x.phone) + '</h3><button class="icon-btn" data-close>✕</button></div>' +
+      '<div class="modal-body"><div class="row wrap" style="gap:6px;margin-bottom:10px">' + guestStatus(x) +
+        (x.master_name && x.master_name !== x.name ? '<span class="badge grey">Nama di data tamu: ' + esc(x.master_name) + '</span>' : '') + '</div>' +
+      '<div class="table-wrap"><table class="table"><tbody>' +
+        row('No. HP', esc(x.phone)) +
+        (x.aliases.length ? row('Nama lain yang pernah dipakai', esc(x.aliases.join(', '))) : '') +
+        row('Pesanan valid (periode)', '<b>' + num(x.orders) + '</b>' + (x.cancelled ? ' · ' + num(x.cancelled) + ' batal' : '')) +
+        row('Omzet (periode)', '<b>' + fmt(x.omzet) + '</b>') +
+        row('Rata-rata / terbesar', fmt(x.avg_order) + ' / ' + fmt(x.max_order)) +
+        row('Item dipesan', num(x.items_qty) + ' porsi') +
+        row('Hari berkunjung', num(x.visit_days) + ' hari') +
+        row('Pesanan pertama (periode)', esc(dmy(x.first_at) + ' ' + hm(x.first_at))) +
+        row('Pesanan terakhir (periode)', esc(dmy(x.last_at) + ' ' + hm(x.last_at))) +
+        row('Tipe pesanan', esc(types)) +
+        row('Outlet favorit', esc(x.fav_outlet || '-')) +
+        row('Menu favorit', x.fav_menu ? esc(x.fav_menu) + ' ×' + num(x.fav_menu_qty) : '-') +
+        row('Kamar terakhir', esc(x.last_room || '-')) +
+        row('Pertama kali pesan', x.first_ever ? esc(dmy(x.first_ever) + ' ' + hm(x.first_ever)) : '-') +
+        row('Total pesanan sepanjang waktu', num(x.lifetime_orders) + ' (semua outlet)') +
+      '</tbody></table></div></div>' +
+      '<div class="modal-foot"><button class="btn ghost" data-close>Tutup</button><button class="btn" id="gTx">🧾 Lihat Transaksinya</button></div>');
+    $('#gTx', w).onclick = function () {
+      closeModal(w);
+      var q = $('#rQ'), st = $('#rStatus'), b = $('#rView button[data-v="tx"]');
+      if (!q || !b) return;
+      q.value = x.phone; if (st) st.value = 'ALL';
+      b.click();
+    };
+  }
+  function guestPrintHTML(d) {
+    var s = d.summary;
+    var html = '<div class="rp-head"><div><div class="rp-brand">Grand Artos Hotel & Convention</div><h1>Laporan Tamu — Smart Outlet Ordering</h1>' +
+      '<div>Periode: <b>' + esc(periodLabel(d)) + '</b> (' + d.days + ' hari) · Outlet: <b>' + esc(d.outlet === 'ALL' ? 'Semua Outlet' : d.outlet) + '</b>' +
+      (d.order_type !== 'ALL' ? ' · Tipe: <b>' + esc(d.order_type) + '</b>' : '') + '</div></div>' +
+      '<div class="rp-meta">Dicetak ' + esc(dmy(d.generated_at) + ' ' + hm(d.generated_at)) + '<br>oleh ' + esc(d.generated_by) + '</div></div>';
+    html += '<div class="rp-kpi">' + [
+      ['Tamu Unik', num(s.guests)], ['Tamu Baru', num(s.new_guests) + ' (' + pct(s.new_rate) + ')'], ['Tamu Kembali', num(s.returning_guests)], ['Pesan 2x+', num(s.repeat_guests)],
+      ['Omzet dari Tamu', fmt(s.omzet)], ['Rata-rata Belanja/Tamu', fmt(s.avg_spend_per_guest)], ['Pesanan/Tamu', num(s.avg_orders_per_guest)], ['Batal Semua', num(s.cancel_only_guests)],
+    ].map(function (k) { return '<div><span>' + esc(k[0]) + '</span><b>' + esc(k[1]) + '</b></div>'; }).join('') + '</div>';
+    html += '<h3>Daftar Tamu (urut belanja terbesar)</h3><table><thead><tr><th>#</th><th>Nama</th><th>No. HP</th><th>Status</th><th class="r">Pesanan</th><th class="r">Batal</th><th class="r">Omzet</th><th>Terakhir</th><th>Outlet Favorit</th><th>Menu Favorit</th></tr></thead><tbody>' +
+      d.guests.map(function (x, i) {
+        return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.phone) + '</td><td>' + (!x.orders ? 'Batal semua' : x.is_new ? 'Baru' : 'Kembali') + '</td>' +
+          '<td class="r">' + num(x.orders) + '</td><td class="r">' + num(x.cancelled) + '</td><td class="r">' + fmt(x.omzet) + '</td>' +
+          '<td>' + esc(dmy(x.last_at)) + '</td><td>' + esc(x.fav_outlet || '-') + '</td><td>' + esc(x.fav_menu || '-') + '</td></tr>';
+      }).join('') + '</tbody></table>';
     html += '<div class="rp-sign"><div>Dibuat oleh,<br><br><br>( ' + esc(d.generated_by) + ' )</div><div>Diperiksa oleh,<br><br><br>( ........................ )</div><div>Mengetahui,<br><br><br>( FBM / Accounting )</div></div>';
     return html;
   }

@@ -5,6 +5,8 @@
  *      → ringkasan, per outlet, per tipe, per hari, per jam, per kategori, per menu, per staff VHP,
  *        alasan batal, tamu teratas.
  *  GET ...&action=export&delim=semicolon|comma  → CSV rekap multi-bagian (Excel).
+ *  GET ...&action=guests                        → laporan tamu (per nomor HP, baru/kembali, favorit).
+ *  GET ...&action=guests_export&delim=...       → CSV laporan tamu.
  *
  * Aturan: omzet & penjualan item hanya menghitung pesanan yang TIDAK dibatalkan.
  * Kasir yang dikunci ke 1 outlet otomatis hanya melihat outletnya.
@@ -65,6 +67,13 @@ function q(PDO $pdo, string $sql, array $params): array
 function n($v): float
 {
     return round((float) $v, 2);
+}
+
+/* ============================ Laporan Tamu ============================ */
+$action = (string) ($_GET['action'] ?? '');
+if ($action === 'guests' || $action === 'guests_export') {
+    require __DIR__ . '/report_guests.inc.php';
+    exit;
 }
 
 /* ---------------- Ringkasan ---------------- */

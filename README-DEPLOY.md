@@ -51,7 +51,8 @@ Kode QR untuk keempat outlet dibuat dan dicetak dari menu **QR Code** di dashboa
 - Pilih **Periode**: Hari ini, Kemarin, 7/30 hari terakhir, Bulan ini, Bulan lalu, Tahun ini, atau **Pilih tanggal…** (dari–sampai, maksimal 366 hari). Bisa difilter per outlet dan tipe pesanan.
 - **Rekap** berisi ringkasan omzet, subtotal, tax & service, rata-rata, item terjual, tamu unik, dan pembatalan. Rincian tersedia per outlet, per hari, per jam (jam tersibuk), per tipe, per kategori, per menu, per staff VHP, alasan batal, serta tamu teratas.
 - **Transaksi** berisi daftar pesanan lengkap dengan filter status dan pencarian.
-- Tersedia **Rekap CSV**, **Transaksi CSV** (siap dibuka di Excel), dan **Cetak / PDF** (A4 dengan kolom tanda tangan). Untuk PDF, pilih "Save as PDF" di dialog cetak.
+- **Tamu** berisi laporan per tamu (dihitung per nomor HP): jumlah tamu unik, tamu **baru** (pesanan pertamanya di outlet mana pun jatuh di periode ini) vs tamu **kembali**, tamu yang pesan 2x atau lebih, rata-rata belanja per tamu, frekuensi pesan, dan jumlah tamu per outlet. Daftar tamu bisa dicari (nama, no. HP, kamar, menu) dan diurutkan. Klik nama tamu untuk melihat detail (nama lain yang pernah dipakai, outlet & menu favorit, kamar terakhir, total pesanan sepanjang waktu) dan tombol **Lihat Transaksinya**.
+- Tersedia **Rekap CSV**, **Transaksi CSV**, **Tamu CSV** (siap dibuka di Excel), dan **Cetak / PDF** (A4 dengan kolom tanda tangan; di tab Tamu yang dicetak adalah laporan tamu). Untuk PDF, pilih "Save as PDF" di dialog cetak.
 - Omzet tidak menghitung pesanan yang dibatalkan. Nilai per menu/kategori adalah harga **sebelum** Tax & Service.
 - Kasir yang dikunci ke 1 outlet hanya melihat laporan outletnya.
 
