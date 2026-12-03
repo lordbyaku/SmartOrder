@@ -7,8 +7,10 @@
 
   var OUTLETS = ['Pandan Coffee Shop', 'Kemangi Lobby Lounge', 'Limaran Sky Lounge', 'Room Service'];
   var ROOM_SERVICE = 'Room Service';
+  // Kategori (urutan, ikon, nama Inggris) diambil dari server; ini hanya cadangan bila server versi lama.
   var CATEGORIES = ['Signature', 'Makanan Utama', 'Minuman', 'Camilan & Pastry'];
   var CAT_ICON = { 'Signature': '⭐', 'Makanan Utama': '🍛', 'Minuman': '☕', 'Camilan & Pastry': '🥐' };
+  var CAT_EN = {};
   var LS_SESSION = 'gahc_guest';
   var LS_LANG = 'gahc_lang';
 
@@ -26,7 +28,8 @@
       tabMenu: 'Daftar Menu', tabOrders: 'Pesanan Saya',
       search: 'Cari menu…', all: 'Semua Menu',
       cat: { 'Signature': 'Chef Signature', 'Makanan Utama': 'Makanan Utama', 'Minuman': 'Minuman & Kopi', 'Camilan & Pastry': 'Camilan & Pastry' },
-      add: 'Tambah', soldOut: 'Habis', noMenu: 'Menu tidak ditemukan.',
+      add: 'Tambah', soldOut: 'Habis', noMenu: 'Menu tidak ditemukan.', stockLeft: function (n) { return 'Sisa ' + n; },
+      stockMax: function (n, m) { return 'Stok ' + m + ' tinggal ' + n + '.'; },
       closedForce: 'Outlet sedang tutup sementara. Anda tetap dapat melihat menu.',
       closedHours: function (o, c) { return 'Outlet sedang tutup. Jam operasional ' + o + ' – ' + c + ' WIB. Anda tetap dapat melihat menu.'; },
       viewCart: 'Lihat Keranjang', items: 'item',
@@ -63,7 +66,8 @@
       tabMenu: 'Menu', tabOrders: 'My Orders',
       search: 'Search menu…', all: 'All Menu',
       cat: { 'Signature': 'Chef Signature', 'Makanan Utama': 'Main Course', 'Minuman': 'Drinks & Coffee', 'Camilan & Pastry': 'Snacks & Pastry' },
-      add: 'Add', soldOut: 'Sold Out', noMenu: 'No menu found.',
+      add: 'Add', soldOut: 'Sold Out', noMenu: 'No menu found.', stockLeft: function (n) { return n + ' left'; },
+      stockMax: function (n, m) { return 'Only ' + n + ' ' + m + ' left.'; },
       closedForce: 'This outlet is temporarily closed. You can still browse the menu.',
       closedHours: function (o, c) { return 'This outlet is currently closed. Opening hours ' + o + ' – ' + c + ' (WIB). You can still browse the menu.'; },
       viewCart: 'View Cart', items: 'item(s)',
@@ -148,6 +152,12 @@
   }
 
   function T() { return I18N[state.lang]; }
+  /** Nama kategori sesuai bahasa: nama Inggris dari admin, lalu terjemahan bawaan, lalu nama aslinya. */
+  function catLabel(c) {
+    var t = T();
+    if (state.lang === 'en' && CAT_EN[c]) return CAT_EN[c];
+    return (t.cat && t.cat[c]) || c;
+  }
   function detectLang() {
     var saved = lsGet(LS_LANG, null);
     if (saved === 'id' || saved === 'en') return saved;
@@ -402,7 +412,7 @@
           '<div class="search" role="search"><span class="ico" aria-hidden="true">🔍</span><input class="input" id="searchInput" type="search" aria-label="' + esc(t.searchLabel) + '" placeholder="' + esc(t.search) + '" value="' + esc(state.search) + '" autocomplete="off"></div>' +
           '<div class="chips" style="margin-top:10px" role="group" aria-label="' + esc(t.categories) + '">' + cats.map(function (c) {
             return '<button class="chip ' + (state.category === c ? 'active' : '') + '" aria-pressed="' + (state.category === c) + '" data-action="cat" data-cat="' + esc(c) + '">' +
-              esc(c === 'ALL' ? t.all : t.cat[c]) + '</button>';
+              esc(c === 'ALL' ? t.all : catLabel(c)) + '</button>';
           }).join('') + '</div>' +
         '</div>' +
         '<div id="menuList"></div>' +
@@ -416,10 +426,13 @@
     return state.cart.filter(function (c) { return c.menu_id === id; }).reduce(function (a, c) { return a + c.qty; }, 0);
   }
 
+  /** Batas jumlah yang boleh dipesan (stok bila dibatasi, maks 99). */
+  function maxQty(m) { return m.stock != null ? Math.min(99, m.stock) : 99; }
+
   function menuCardHTML(m) {
     var t = T();
     var q = qtyInCart(m.id);
-    var canOrder = isOpen() && m.is_available;
+    var canOrder = isOpen() && m.is_available && q < maxQty(m);
     var action;
     if (!m.is_available) action = '<span class="badge red">' + esc(t.soldOut) + '</span>';
     else if (q > 0) action = '<div class="qty" role="group" aria-label="' + esc(t.qtyOf + ' ' + m.name) + '"><button data-action="dec" data-id="' + m.id + '" aria-label="' + esc(t.decItem + ' ' + m.name) + '">−</button><span aria-live="polite">' + q + '</span><button data-action="inc" data-id="' + m.id + '" aria-label="' + esc(t.incItem + ' ' + m.name) + '"' + (canOrder ? '' : ' disabled') + '>+</button></div>';
@@ -431,6 +444,7 @@
       '<div class="thumb">' + img + '</div>' +
       '<div class="info"><div class="name">' + esc(m.name) + '</div>' +
         (m.description ? '<div class="desc">' + esc(m.description) + '</div>' : '') +
+        (m.is_available && m.stock != null && m.stock <= 10 ? '<div class="stock-left">' + esc(t.stockLeft(m.stock)) + '</div>' : '') +
         '<div class="foot"><span class="price">' + fmt(m.price) + '</span>' + action + '</div></div></div>';
   }
 
@@ -461,8 +475,11 @@
       el.innerHTML = CATEGORIES.map(function (c) {
         var items = list.filter(function (m) { return m.category === c; });
         if (!items.length) return '';
-        return '<h3 class="cat-title">' + (CAT_ICON[c] || '') + ' ' + esc(t.cat[c]) + '</h3><div class="menu-grid">' + items.map(menuCardHTML).join('') + '</div>';
+        return '<h3 class="cat-title">' + esc(CAT_ICON[c] || '') + ' ' + esc(catLabel(c)) + '</h3><div class="menu-grid">' + items.map(menuCardHTML).join('') + '</div>';
       }).join('');
+      // menu dengan kategori yang belum terdaftar (server lama) tetap tampil
+      var rest = list.filter(function (m) { return CATEGORIES.indexOf(m.category) === -1; });
+      if (rest.length) el.innerHTML += '<h3 class="cat-title">🍽️ ' + esc(t.all) + '</h3><div class="menu-grid">' + rest.map(menuCardHTML).join('') + '</div>';
     } else {
       el.innerHTML = '<div class="menu-grid" style="margin-top:8px">' + list.map(menuCardHTML).join('') + '</div>';
     }
@@ -507,6 +524,7 @@
     var m = menuById(id);
     if (!m) return;
     if (delta > 0 && (!m.is_available || !isOpen())) return;
+    if (delta > 0 && qtyInCart(id) >= maxQty(m)) { toast(T().stockMax(maxQty(m), m.name), 'err'); return; }
     var lines = state.cart.filter(function (c) { return c.menu_id === id; });
     if (delta > 0) {
       var plain = lines.filter(function (c) { return !c.note; })[0];
@@ -557,7 +575,7 @@
           '<input class="input sm note" data-note-index="' + i + '" maxlength="255" aria-label="' + esc(t.itemNote + ' — ' + m.name) + '" placeholder="' + esc(t.itemNote) + '" value="' + esc(c.note || '') + '"></div>' +
           '<div class="right"><div class="bold">' + fmt(m.price * c.qty) + '</div><div class="qty" style="margin-top:6px">' +
             '<button data-action="line-dec" data-index="' + i + '" aria-label="' + esc(t.decItem + ' ' + m.name) + '">−</button><span>' + c.qty + '</span>' +
-            '<button data-action="line-inc" data-index="' + i + '" aria-label="' + esc(t.incItem + ' ' + m.name) + '"' + (m.is_available ? '' : ' disabled') + '>+</button></div></div></div>';
+            '<button data-action="line-inc" data-index="' + i + '" aria-label="' + esc(t.incItem + ' ' + m.name) + '"' + (m.is_available && qtyInCart(m.id) < maxQty(m) ? '' : ' disabled') + '>+</button></div></div></div>';
       }).join('') +
       '<div class="stack" style="margin-top:12px">' + typeBlock +
         '<label class="field"><span>' + esc(t.globalNote) + '</span><textarea class="input" id="globalNote" maxlength="500">' + esc(lsGet('gahc_note_' + state.outlet, '') || '') + '</textarea></label>' +
@@ -645,6 +663,7 @@
         toast(e.message, 'err');
         loadMenus(true).then(function () {
           state.cart = state.cart.filter(function (c) { var m = menuById(c.menu_id); return m && m.is_available; });
+          clampCartToStock();
           saveCart(); renderCartContent(); renderCartBar();
         });
         return;
@@ -816,7 +835,11 @@
         var i = Number(el.getAttribute('data-index'));
         var line = state.cart[i];
         if (!line) break;
-        if (a === 'line-inc') line.qty = Math.min(99, line.qty + 1); else line.qty -= 1;
+        if (a === 'line-inc') {
+          var lm = menuById(line.menu_id);
+          if (lm && qtyInCart(lm.id) >= maxQty(lm)) { toast(T().stockMax(maxQty(lm), lm.name), 'err'); break; }
+          line.qty = Math.min(99, line.qty + 1);
+        } else line.qty -= 1;
         if (line.qty <= 0) state.cart.splice(i, 1);
         invalidateRequestId(); saveCart();
         renderCartContent(); renderCartBar(); renderMenuList();
@@ -833,14 +856,33 @@
     return api('api/menus.php?outlet=' + encodeURIComponent(state.outlet)).then(function (d) {
       state.outletInfo = d.outlet;
       state.menus = d.menus || [];
+      if (d.categories && d.categories.length) {
+        CATEGORIES = d.categories.map(function (c) { return c.name; });
+        CAT_ICON = {}; CAT_EN = {};
+        d.categories.forEach(function (c) { CAT_ICON[c.name] = c.icon || '🍽️'; if (c.name_en) CAT_EN[c.name] = c.name_en; });
+      }
       state.loadError = null;
       // buang item keranjang yang sudah tidak ada di outlet ini
       var before = state.cart.length;
       state.cart = state.cart.filter(function (c) { return c && menuById(c.menu_id) && c.qty > 0; });
-      if (state.cart.length !== before) saveCart();
+      if (clampCartToStock() || state.cart.length !== before) saveCart();
     }).catch(function (e) {
       if (!silent || !state.outletInfo) state.loadError = e.message; // refresh latar: abaikan gangguan sesaat
     });
+  }
+
+  /** Kurangi jumlah di keranjang bila melebihi stok terbaru. Mengembalikan true bila ada perubahan. */
+  function clampCartToStock() {
+    var changed = false, used = {};
+    state.cart = state.cart.filter(function (c) {
+      var m = menuById(c.menu_id);
+      if (!m || m.stock == null) return true;
+      var left = maxQty(m) - (used[m.id] || 0);
+      if (c.qty > left) { c.qty = left; changed = true; }
+      used[m.id] = (used[m.id] || 0) + c.qty;
+      return c.qty > 0;
+    });
+    return changed;
   }
 
   function boot() {

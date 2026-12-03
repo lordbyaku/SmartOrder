@@ -69,7 +69,7 @@ jobs:
         run: |
           set -e
           mkdir -p "$RUNNER_TEMP/deploy"
-          rsync -a ./ "$RUNNER_TEMP/deploy/"             --exclude '.git' --exclude '.github' --exclude '.gitignore' --exclude '.gitattributes'             --exclude 'sync.bat' --exclude '*.md'             --exclude 'config/env.php' --exclude 'config/vapid.php' --exclude 'config/setup.lock' --exclude 'setup.lock'
+          rsync -a ./ "$RUNNER_TEMP/deploy/"             --exclude '.git' --exclude '.github' --exclude '.gitignore' --exclude '.gitattributes'             --exclude 'sync.bat' --exclude '*.md'             --exclude 'config/env.php' --exclude 'config/vapid.php' --exclude 'config/setup.lock' --exclude 'setup.lock' --exclude 'config/schema_version.txt'
           echo "File yang akan diupload:"; (cd "$RUNNER_TEMP/deploy" && find . -type f | sort)
 
       - name: Pasang lftp

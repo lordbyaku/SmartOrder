@@ -31,3 +31,6 @@ desktop.ini
 
 # Backup database di server (dibuat dari menu Pengaturan)
 config/backups/
+
+# Penanda versi struktur database (dibuat otomatis di server)
+config/schema_version.txt

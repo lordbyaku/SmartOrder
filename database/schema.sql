@@ -44,16 +44,34 @@ INSERT IGNORE INTO outlet_settings (outlet_name, open_time, close_time, is_24_ho
 ('Room Service', '00:00:00', '23:59:59', 1, 0);
 
 -- 3. Tabel Master Menu
+-- 3a. Kategori menu (bisa ditambah / diedit oleh Admin & FB SPV/Manager)
+CREATE TABLE IF NOT EXISTS menu_categories (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(60) NOT NULL UNIQUE,
+  name_en VARCHAR(60) DEFAULT NULL,
+  icon VARCHAR(16) DEFAULT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO menu_categories (name, name_en, icon, sort_order) VALUES
+('Signature', 'Chef Signature', '⭐', 10),
+('Makanan Utama', 'Main Course', '🍛', 20),
+('Minuman', 'Drinks & Coffee', '☕', 30),
+('Camilan & Pastry', 'Snacks & Pastry', '🥐', 40);
+
 CREATE TABLE IF NOT EXISTS menus (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   vhp_code VARCHAR(30) DEFAULT NULL,
   name VARCHAR(150) NOT NULL,
-  category ENUM('Signature', 'Makanan Utama', 'Minuman', 'Camilan & Pastry') NOT NULL DEFAULT 'Makanan Utama',
+  category VARCHAR(60) NOT NULL DEFAULT 'Makanan Utama',
   base_price DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   tax_service_rate DECIMAL(5, 2) NOT NULL DEFAULT 21.00 COMMENT 'Persentase gabungan Tax & Service (misal 21, 10, atau 0)',
   description TEXT DEFAULT NULL,
   image_url VARCHAR(255) DEFAULT NULL,
   is_available TINYINT(1) NOT NULL DEFAULT 1,
+  stock_qty INT DEFAULT NULL COMMENT 'NULL = stok tidak dibatasi',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_category (category),
@@ -88,6 +106,7 @@ CREATE TABLE IF NOT EXISTS orders (
   cancel_reason VARCHAR(255) DEFAULT NULL,
   vhp_bill_no VARCHAR(50) DEFAULT NULL,
   vhp_staff_name VARCHAR(80) DEFAULT NULL,
+  accept_note VARCHAR(255) DEFAULT NULL COMMENT 'Catatan internal staff saat accept',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_outlet_status (outlet_name, status),
@@ -108,6 +127,7 @@ CREATE TABLE IF NOT EXISTS order_items (
   qty INT UNSIGNED NOT NULL DEFAULT 1,
   item_note VARCHAR(255) DEFAULT NULL,
   line_total DECIMAL(12, 2) NOT NULL,
+  stock_deducted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = stok menu sudah dikurangi (dikembalikan bila batal)',
   CONSTRAINT fk_order_items_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
   CONSTRAINT fk_order_items_menu FOREIGN KEY (menu_id) REFERENCES menus(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

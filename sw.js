@@ -4,13 +4,14 @@
  * - Listener Web Push (background / layar terkunci)
  * Naikkan CACHE_VERSION setiap kali ada update file frontend.
  * ===================================================================== */
-const CACHE_VERSION = 'gahc-staff-v1.2.5';
+const CACHE_VERSION = 'gahc-staff-v1.2.6';
 const SCOPE_URL = new URL(self.registration.scope);
 const PRECACHE = [
   'staff.html',
   'manifest-staff.json',
   'assets/css/app.css',
   'assets/js/staff.js',
+  'assets/js/bleprinter.js',
   'assets/icons/icon-192.png',
   'assets/icons/icon-96.png?v=2',
   'assets/icons/badge-72.png',

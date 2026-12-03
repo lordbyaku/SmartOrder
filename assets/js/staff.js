@@ -6,7 +6,8 @@
   'use strict';
 
   var OUTLETS = ['Pandan Coffee Shop', 'Kemangi Lobby Lounge', 'Limaran Sky Lounge', 'Room Service'];
-  var CATEGORIES = ['Signature', 'Makanan Utama', 'Minuman', 'Camilan & Pastry'];
+  var CATEGORIES = ['Signature', 'Makanan Utama', 'Minuman', 'Camilan & Pastry']; // diganti daftar dari server (tabel menu_categories)
+  var CATEGORY_LIST = [];
   var POLL_MS = 5000;
   var STATUS_LABEL = { NEW: 'Input VHP!', VHP_INPUTTED: 'Diproses VHP', COMPLETED: 'Selesai', CANCELLED: 'Dibatalkan' };
   var QR_LIBS = [
@@ -257,6 +258,7 @@
             '<button class="btn light sm" id="installBtn" hidden>📲 Install App di HP</button>' +
             '<button class="btn light sm" id="pushBtn">🔔 Notifikasi HP: OFF</button>' +
             '<button class="btn light sm" id="soundBtn"></button>' +
+            '<button class="btn light sm" id="printerBtn" aria-label="Pengaturan printer Bluetooth"><span class="printer-dot" id="printerDot"></span>🖨 Printer</button>' +
             '<button class="btn light sm" id="logoutBtn" title="Keluar" aria-label="Keluar">⎋</button>' +
           '</div>' +
         '</div>' +
@@ -273,6 +275,8 @@
     $('#soundBtn').onclick = function () { unlockAudio(); chime(); };
     $('#pushBtn').onclick = togglePush;
     $('#installBtn').onclick = doInstall;
+    $('#printerBtn').onclick = printerSettings;
+    initPrinter();
     updateSoundBtn();
     updateInstallUI();
     refreshPushState();
@@ -373,6 +377,7 @@
         (o.global_note ? '<div class="gnote">📝 ' + esc(o.global_note) + '</div>' : '') +
         '<div class="row small" style="margin-top:8px"><span class="muted spacer">Subtotal ' + fmt(o.subtotal) + ' + Tax&Svc ' + fmt(o.tax_service_amount) + '</span><strong>' + fmt(o.grand_total) + '</strong></div>' +
         (o.vhp_bill_no || o.vhp_staff_name ? '<div class="tiny muted" style="margin-top:4px">VHP: ' + esc(o.vhp_bill_no || '-') + ' · ' + esc(o.vhp_staff_name || '-') + '</div>' : '') +
+        (o.accept_note ? '<div class="snote">🗒️ <b>Catatan staff:</b> ' + esc(o.accept_note) + '</div>' : '') +
         (o.status === 'CANCELLED' && o.cancel_reason ? '<div class="banner warn small">Alasan batal: ' + esc(o.cancel_reason) + '</div>' : '') +
       '</div>' +
       (actions ? '<div class="actions">' + actions + '</div>' : '') +
@@ -417,13 +422,14 @@
         '<div class="banner info">Input pesanan ini ke POS VHP terlebih dahulu, lalu konfirmasi di sini.</div>' +
         '<label class="field"><span>Nomor Bill / Check VHP (opsional)</span><input class="input" id="vBill" maxlength="50" inputmode="text"></label>' +
         '<label class="field"><span>Nama Waiter / Kasir</span><input class="input" id="vStaff" maxlength="80" value="' + esc(lastName) + '"></label>' +
+        '<label class="field"><span>Catatan (opsional, hanya terlihat staff)</span><textarea class="input" id="vNote" maxlength="255" rows="2" placeholder="mis. minta es dipisah, sudah konfirmasi ke tamu, estimasi 20 menit"></textarea></label>' +
       '</div>' +
       '<div class="modal-foot"><button class="btn ghost" data-close>Batal</button><button class="btn red" id="vOk">✔ Konfirmasi Diproses VHP</button></div>');
     $('#vOk', w).onclick = function () {
       var btn = this; busy(btn, true);
       var staffName = $('#vStaff', w).value.trim();
       lsSet('gahc_vhp_staff', staffName);
-      patchOrder({ order_id: o.id, action: 'accept', vhp_bill_no: $('#vBill', w).value.trim(), vhp_staff_name: staffName })
+      patchOrder({ order_id: o.id, action: 'accept', vhp_bill_no: $('#vBill', w).value.trim(), vhp_staff_name: staffName, accept_note: $('#vNote', w).value.trim() })
         .then(function () { closeModal(w); toast('Pesanan ' + o.order_code + ' diproses VHP.', 'ok'); poll(true); })
         .catch(function () { busy(btn, false); });
     };
@@ -455,8 +461,15 @@
   }
 
   function showOrderDetail(o) {
+    var canPrint = window.GahcPrinter && GahcPrinter.supported() && GahcPrinter.cfg().id;
     var w = modal('<div class="modal-head"><h3>Detail Pesanan</h3><button class="icon-btn" data-close>✕</button></div>' +
-      '<div class="modal-body" style="padding:0">' + orderCardHTML(o).replace('class="ocard', 'style="box-shadow:none;border-radius:0" class="ocard') + '</div>', { wide: true });
+      '<div class="modal-body" style="padding:0">' + orderCardHTML(o).replace('class="ocard', 'style="box-shadow:none;border-radius:0" class="ocard') + '</div>' +
+      (canPrint ? '<div class="modal-foot"><button class="btn ghost" id="dPrint">🖨 Cetak Struk</button></div>' : ''), { wide: true });
+    if (canPrint) $('#dPrint', w).onclick = function () {
+      var btn = this; busy(btn, true);
+      GahcPrinter.printOrder(o, 'CETAK ULANG').then(function () { toast('Struk ' + o.order_code + ' dikirim ke printer.', 'ok'); })
+        .catch(function (e) { toast('Gagal cetak: ' + e.message, 'err'); }).then(function () { busy(btn, false); });
+    };
     // ikat aksi langsung ke objek pesanan ini (bisa berasal dari push/laporan, tidak selalu ada di daftar monitor)
     $$('[data-act]', w).forEach(function (b) {
       var a = b.getAttribute('data-act');
@@ -522,6 +535,8 @@
     state.polling = true;
     var d = state.dash, seq = (state.pollSeq = (state.pollSeq || 0) + 1);
     var qs = (d.initialized ? 'after_id=' + d.lastId + '&' : '') + 'outlet=' + encodeURIComponent(d.outlet) + '&status=' + encodeURIComponent(d.status) + (d.date ? '&date=' + d.date : '');
+    var pc = window.GahcPrinter && GahcPrinter.cfg();
+    if (pc && pc.auto && pc.id) qs += '&print_outlet=' + encodeURIComponent(pc.outlet || 'ALL');
     return api('api/orders.php?' + qs).then(function (r) {
       if (seq !== state.pollSeq) return; // sudah ada permintaan lebih baru (filter diganti) → abaikan
       state.polling = false;
@@ -531,8 +546,10 @@
         // pemuatan pertama: pesanan NEW yang sudah ada tidak memicu alarm (tetap tampil berkedip di daftar)
         r.orders.forEach(function (o) { if (o.status === 'NEW') state.alertedIds[o.id] = true; });
         d.initialized = true;
-      } else if (r.has_new_orders) {
-        enqueueAlerts(r.new_orders);
+      } else {
+        if (r.has_new_orders) enqueueAlerts(r.new_orders);
+        var toPrint = r.print_orders || null;
+        if (toPrint && toPrint.length) autoPrintOrders(toPrint);
       }
       d.lastId = Math.max(d.lastId, r.max_id);
       if (state.tab === 'monitor') renderDashboard();
@@ -547,6 +564,95 @@
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && state.user) poll(true); });
   window.addEventListener('online', function () { if (state.user) poll(true); });
+
+
+  /* ================================================================== */
+  /* PRINTER BLUETOOTH (BLE, ESC/POS) — modul di assets/js/bleprinter.js */
+  /* ================================================================== */
+  var printerWarned = false;
+  function updatePrinterBtn(st) {
+    var dot = $('#printerDot');
+    if (!dot || !window.GahcPrinter) return;
+    st = st || GahcPrinter.status();
+    var cfg = GahcPrinter.cfg();
+    dot.className = 'printer-dot' + (st.connected ? ' on' : (cfg.id && cfg.auto) || st.pending ? ' err' : '');
+    $('#printerBtn').title = st.connected ? 'Printer tersambung: ' + st.name + (cfg.auto ? ' · auto print ON' : '') : 'Printer belum tersambung';
+    var box = $('#prStatus');
+    if (box) box.innerHTML = printerStatusHTML(st);
+  }
+  function initPrinter() {
+    if (!window.GahcPrinter) return;
+    if (!initPrinter.done) { GahcPrinter.onChange(function (st) { updatePrinterBtn(st); }); initPrinter.done = true; }
+    updatePrinterBtn();
+    var cfg = GahcPrinter.cfg();
+    if (GahcPrinter.supported() && cfg.id && cfg.auto) {
+      GahcPrinter.reconnect().catch(function () {
+        if (!printerWarned) { printerWarned = true; toast('Printer belum tersambung. Ketuk 🖨 Printer lalu Sambungkan agar auto print berjalan.', 'err'); }
+      });
+    }
+  }
+  function autoPrintOrders(list) {
+    if (!window.GahcPrinter) return;
+    GahcPrinter.autoPrint(list, function (o, msg) { toast('Gagal cetak ' + o.order_code + ': ' + msg, 'err'); });
+  }
+  function printerStatusHTML(st) {
+    if (!st.supported) return '<div class="banner warn">Browser ini tidak mendukung Bluetooth. Gunakan <b>Google Chrome di HP/tablet Android</b> atau Chrome/Edge di laptop (iPhone/iPad tidak bisa).</div>';
+    return '<div class="row wrap" style="gap:8px"><span class="printer-dot' + (st.connected ? ' on' : st.error ? ' err' : '') + '"></span><b>' +
+      (st.connecting ? 'Menyambungkan…' : st.connected ? 'Tersambung: ' + esc(st.name) : st.name ? 'Terputus: ' + esc(st.name) : 'Belum ada printer') + '</b>' +
+      (st.pending ? '<span class="badge red">' + num(st.pending) + ' struk menunggu</span>' : '') + '</div>' +
+      (st.error && !st.connected ? '<div class="small" style="color:var(--red);margin-top:4px">' + esc(st.error) + '</div>' : '');
+  }
+  function printerSettings() {
+    var P = window.GahcPrinter;
+    if (!P) { toast('Modul printer gagal dimuat. Muat ulang halaman.', 'err'); return; }
+    var cfg = P.cfg(), lock = lockedOutlet(), sup = P.supported();
+    var w = modal('<div class="modal-head"><h3>🖨 Printer Bluetooth</h3><button class="icon-btn" data-close>✕</button></div>' +
+      '<div class="modal-body stack">' +
+        '<div id="prStatus">' + printerStatusHTML(P.status()) + '</div>' +
+        (sup ? '<div class="row wrap" style="gap:8px">' +
+          '<button class="btn gold sm" id="prConnect">🔗 ' + (cfg.id ? 'Ganti / Sambungkan Ulang' : 'Sambungkan Printer') + '</button>' +
+          '<button class="btn ghost sm" id="prTest">🧾 Tes Print</button>' +
+          (cfg.id ? '<button class="btn ghost sm" id="prForget" style="color:var(--red)">Lupakan Printer</button>' : '') + '</div>' : '') +
+        '<label class="check"><input type="checkbox" id="prAuto"' + (cfg.auto ? ' checked' : '') + (sup ? '' : ' disabled') + '> <b>Auto print</b> setiap ada pesanan baru (di perangkat ini)</label>' +
+        '<div class="grid grid-3">' +
+          '<label class="field"><span>Outlet yang dicetak</span><select class="input sm" id="prOutlet"' + (lock ? ' disabled' : '') + '>' + outletOptions(lock || cfg.outlet, !lock) + '</select></label>' +
+          '<label class="field"><span>Lebar kertas</span><select class="input sm" id="prWidth"><option value="58"' + (+cfg.width === 58 ? ' selected' : '') + '>58 mm</option><option value="80"' + (+cfg.width === 80 ? ' selected' : '') + '>80 mm</option></select></label>' +
+          '<label class="field"><span>Jumlah salinan</span><select class="input sm" id="prCopies">' + [1, 2, 3].map(function (n) { return '<option' + (+cfg.copies === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>' +
+        '</div>' +
+        '<details class="small"><summary>Cara pakai & batasan</summary><ul style="margin:6px 0 0;padding-left:18px">' +
+          '<li>Nyalakan printer & Bluetooth HP. Tidak perlu pairing di pengaturan HP; cukup tekan <b>Sambungkan Printer</b> lalu pilih nama printernya.</li>' +
+          '<li>Auto print hanya berjalan selama halaman <b>Monitor terbuka</b> di perangkat ini. Layar dijaga tetap menyala saat auto print aktif.</li>' +
+          '<li>Outlet yang dicetak tidak tergantung filter outlet di Monitor.</li>' +
+          '<li>Pesanan yang masuk saat aplikasi tertutup tidak dicetak otomatis — buka detail pesanan lalu tekan <b>Cetak Struk</b>.</li>' +
+          '<li>Setelah HP/halaman dimuat ulang, sebagian browser meminta sambungkan ulang (tanda titik merah di tombol 🖨).</li>' +
+          '<li>Huruf non-latin & emoji tidak tercetak (printer thermal hanya mendukung huruf biasa).</li></ul></details>' +
+      '</div>' +
+      '<div class="modal-foot"><button class="btn ghost" data-close>Tutup</button></div>');
+    function saveCfg() {
+      P.setCfg({ auto: $('#prAuto', w).checked, outlet: lock || $('#prOutlet', w).value, width: Number($('#prWidth', w).value), copies: Number($('#prCopies', w).value) });
+      updatePrinterBtn();
+    }
+    $('#prAuto', w).onchange = function () {
+      saveCfg();
+      if (this.checked && !P.cfg().id) toast('Auto print aktif. Sambungkan printer dulu.', 'err');
+      else toast(this.checked ? 'Auto print aktif di perangkat ini.' : 'Auto print dimatikan.', 'ok');
+    };
+    $('#prOutlet', w).onchange = $('#prWidth', w).onchange = $('#prCopies', w).onchange = saveCfg;
+    if (!sup) return;
+    $('#prConnect', w).onclick = function () {
+      var btn = this; busy(btn, true);
+      P.connect().then(function (st) { toast('Printer tersambung: ' + st.name, 'ok'); closeModal(w); printerSettings(); })
+        .catch(function (e) { toast(e.message, 'err'); busy(btn, false); });
+    };
+    $('#prTest', w).onclick = function () {
+      var btn = this; busy(btn, true);
+      P.printTest().then(function () { toast('Tes print dikirim.', 'ok'); }).catch(function (e) { toast('Tes print gagal: ' + e.message, 'err'); })
+        .then(function () { busy(btn, false); });
+    };
+    if ($('#prForget', w)) $('#prForget', w).onclick = function () {
+      P.disconnect(); toast('Printer dilupakan dari perangkat ini.'); closeModal(w); printerSettings();
+    };
+  }
 
   /* ================================================================== */
   /* LAPORAN                                                            */
@@ -1030,7 +1136,8 @@
             '<td class="small">' + o.items.map(function (it) { return esc(it.qty + '× ' + it.menu_name); }).join('<br>') + '</td>' +
             '<td class="right nowrap bold">' + fmt(o.grand_total) + '</td>' +
             '<td>' + statusBadge(o.status) + (o.cancel_reason ? '<div class="tiny muted">' + esc(o.cancel_reason) + '</div>' : '') + '</td>' +
-            '<td class="small">' + esc(o.vhp_bill_no || '-') + '<br><span class="muted">' + esc(o.vhp_staff_name || '') + '</span></td></tr>';
+            '<td class="small">' + esc(o.vhp_bill_no || '-') + '<br><span class="muted">' + esc(o.vhp_staff_name || '') + '</span>' +
+              (o.accept_note ? '<div class="tiny">🗒️ ' + esc(o.accept_note) + '</div>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
       body.innerHTML = html;
       $$('a[data-act=detail]', body).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); var o = findOrder(Number(a.getAttribute('data-id'))); if (o) showOrderDetail(o); }; });
@@ -1049,7 +1156,7 @@
   }
 
   /* ------------------- Backup, Restore & Clear Transaksi ------------------- */
-  var TABLE_LABEL = { customers: 'Data tamu', outlet_settings: 'Jam outlet', menus: 'Menu', menu_outlets: 'Menu per outlet', staff_users: 'Akun staff',
+  var TABLE_LABEL = { customers: 'Data tamu', outlet_settings: 'Jam outlet', menu_categories: 'Kategori menu', menus: 'Menu', menu_outlets: 'Menu per outlet', staff_users: 'Akun staff',
     staff_push_subscriptions: 'HP notifikasi', qr_settings: 'Pengaturan QR', app_settings: 'Pengaturan aplikasi', orders: 'Pesanan', order_items: 'Item pesanan', wa_logs: 'Log WhatsApp' };
   var BK_KIND = { manual: ['Manual', 'gold'], 'auto-restore': ['Otomatis · sebelum restore', 'grey'], 'auto-clear': ['Otomatis · sebelum hapus transaksi', 'grey'] };
   function bytes(n) { n = Number(n) || 0; return n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
@@ -1262,19 +1369,39 @@
   function viewMenu(v) {
     var f = state.menuFilter;
     v.innerHTML = '<div class="row wrap" style="margin-top:16px"><h2 class="section-title spacer" style="margin:0">Master Menu</h2>' +
-      (canMenu() ? '<button class="btn gold" id="mAdd">+ Tambah Menu</button>' : '') + '</div>' +
+      (canMenu() ? '<button class="btn ghost" id="mCats">🏷️ Kelola Kategori</button><button class="btn gold" id="mAdd">+ Tambah Menu</button>' : '') + '</div>' +
       '<div class="filters"><input class="input sm" id="mQ" placeholder="Cari nama / kode VHP" value="' + esc(f.q) + '" style="flex:1;min-width:200px">' +
         '<select class="input sm" id="mOutlet">' + outletOptions(f.outlet, true, 'Semua Outlet') + '</select>' +
-        '<select class="input sm" id="mCat"><option value="ALL">Semua Kategori</option>' + CATEGORIES.map(function (c) { return '<option' + (f.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
+        '<select class="input sm" id="mCat"></select>' +
+        '<select class="input sm" id="mStock"><option value="ALL">Semua stok</option><option value="TRACK">Stok dibatasi</option><option value="LOW">Stok menipis (≤5)</option><option value="OUT">Habis</option></select></div>' +
       '<div class="table-wrap" id="mTable"><div style="padding:16px"><div class="skeleton" style="height:80px"></div></div></div>';
-    if (canMenu()) $('#mAdd').onclick = function () { menuForm(null); };
+    if (canMenu()) { $('#mAdd').onclick = function () { menuForm(null); }; $('#mCats').onclick = categoryManager; }
+    fillCatFilter();
+    $('#mStock').value = f.stock || 'ALL';
+    $('#mStock').onchange = function (e) { f.stock = e.target.value; renderMenuTable(); };
     $('#mQ').oninput = function (e) { f.q = e.target.value; renderMenuTable(); };
     $('#mOutlet').onchange = function (e) { f.outlet = e.target.value; renderMenuTable(); };
     $('#mCat').onchange = function (e) { f.cat = e.target.value; renderMenuTable(); };
     loadMenus();
   }
+  function setCategories(list) {
+    if (!list || !list.length) return;
+    CATEGORY_LIST = list;
+    CATEGORIES = list.map(function (c) { return c.name; });
+  }
+  function catIcon(name) {
+    var c = CATEGORY_LIST.filter(function (x) { return x.name === name; })[0];
+    return (c && c.icon) || '🍽️';
+  }
+  function fillCatFilter() {
+    var sel = $('#mCat');
+    if (!sel) return;
+    var f = state.menuFilter;
+    if (f.cat !== 'ALL' && CATEGORIES.indexOf(f.cat) === -1) f.cat = 'ALL';
+    sel.innerHTML = '<option value="ALL">Semua Kategori</option>' + CATEGORIES.map(function (c) { return '<option' + (f.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('');
+  }
   function loadMenus() {
-    return api('api/menus.php').then(function (d) { state.menus = d.menus; renderMenuTable(); })
+    return api('api/menus.php').then(function (d) { state.menus = d.menus; setCategories(d.categories); fillCatFilter(); renderMenuTable(); })
       .catch(function (e) { var t = $('#mTable'); if (t) t.innerHTML = '<div class="banner warn" style="margin:10px">' + esc(e.message) + '</div>'; });
   }
   function renderMenuTable() {
@@ -1284,11 +1411,15 @@
     var list = state.menus.filter(function (m) {
       if (f.outlet !== 'ALL' && m.outlets.indexOf(f.outlet) === -1) return false;
       if (f.cat !== 'ALL' && m.category !== f.cat) return false;
+      var st = m.stock_qty;
+      if (f.stock === 'TRACK' && st == null) return false;
+      if (f.stock === 'LOW' && !(st != null && st <= 5)) return false;
+      if (f.stock === 'OUT' && !(st === 0 || !m.is_available)) return false;
       if (q && (m.name + ' ' + (m.vhp_code || '')).toLowerCase().indexOf(q) === -1) return false;
       return true;
     });
     if (!list.length) { t.innerHTML = '<div class="empty">Belum ada menu.</div>'; return; }
-    t.innerHTML = '<table class="table"><thead><tr><th></th><th>Menu</th><th>Kategori</th><th class="right">Harga Dasar</th><th>Tax&Svc</th><th>Outlet & Harga Khusus</th><th>Tersedia</th><th></th></tr></thead><tbody>' +
+    t.innerHTML = '<table class="table"><thead><tr><th></th><th>Menu</th><th>Kategori</th><th class="right">Harga Dasar</th><th>Tax&Svc</th><th>Outlet & Harga Khusus</th><th class="right">Stok</th><th>Tersedia</th><th></th></tr></thead><tbody>' +
       list.map(function (m) {
         var outlets = m.outlets.map(function (o) {
           var cp = m.outlet_prices[o];
@@ -1296,12 +1427,18 @@
         }).join('');
         return '<tr><td>' + (m.image_url ? '<img class="thumb-sm" src="' + esc(m.image_url) + '" alt="" loading="lazy">' : '<div class="thumb-sm">🍽️</div>') + '</td>' +
           '<td><div class="bold">' + esc(m.name) + '</div><div class="tiny muted">' + esc(m.vhp_code || '—') + '</div></td>' +
-          '<td class="small">' + esc(m.category) + '</td>' +
+          '<td class="small">' + esc(catIcon(m.category) + ' ' + m.category) + '</td>' +
           '<td class="right nowrap">' + fmt(m.base_price) + '</td>' +
           '<td class="small">' + esc(+m.tax_service_rate) + '%</td>' +
           '<td>' + outlets + '</td>' +
-          '<td><label class="switch"><input type="checkbox" data-avail="' + m.id + '"' + (m.is_available ? ' checked' : '') + '><span class="sl"></span></label>' +
-            '<div class="tiny ' + (m.is_available ? 'muted' : '') + '" style="color:' + (m.is_available ? '' : 'var(--red)') + '">' + (m.is_available ? 'Tersedia' : 'Habis') + '</div></td>' +
+          '<td class="right nowrap"><button type="button" class="stock-btn' + (m.stock_qty === 0 ? ' out' : m.stock_qty != null && m.stock_qty <= 5 ? ' low' : '') + '" data-stock="' + m.id + '" aria-label="Atur stok ' + esc(m.name) + '" title="Atur stok">' +
+            (m.stock_qty == null ? '∞' : num(m.stock_qty)) + ' ✎</button></td>' +
+          '<td><label class="switch"><input type="checkbox" data-avail="' + m.id + '"' + (m.is_available ? ' checked' : '') + ' aria-label="Tersedia: ' + esc(m.name) + '"><span class="sl"></span></label>' +
+            (function () {
+              var soldByStock = m.is_available && m.stock_qty === 0;
+              var ok = m.is_available && !soldByStock;
+              return '<div class="tiny ' + (ok ? 'muted' : '') + '" style="color:' + (ok ? '' : 'var(--red)') + '">' + (soldByStock ? 'Habis (stok 0)' : ok ? 'Tersedia' : 'Habis') + '</div>';
+            })() + '</td>' +
           '<td class="nowrap">' + (canMenu()
             ? '<button class="btn ghost xs" data-edit="' + m.id + '">Edit</button> ' +
               (m.outlets.length < OUTLETS.length ? '<button class="btn ghost xs" data-copy="' + m.id + '">Copy</button> ' : '') +
@@ -1317,6 +1454,7 @@
           .catch(function (e) { cb.checked = !cb.checked; cb.disabled = false; toast(e.message, 'err'); });
       };
     });
+    $$('[data-stock]', t).forEach(function (b) { b.onclick = function () { stockForm(menuById(Number(b.getAttribute('data-stock')))); }; });
     $$('[data-edit]', t).forEach(function (b) { b.onclick = function () { menuForm(menuById(Number(b.getAttribute('data-edit')))); }; });
     $$('[data-copy]', t).forEach(function (b) { b.onclick = function () { copyForm(menuById(Number(b.getAttribute('data-copy')))); }; });
     $$('[data-del]', t).forEach(function (b) {
@@ -1330,6 +1468,102 @@
     });
   }
   function menuById(id) { return state.menus.filter(function (m) { return m.id === id; })[0] || null; }
+
+  /** Atur stok cepat (semua staff): kosong / "Tidak dibatasi" = stok tak terbatas. */
+  function stockForm(m) {
+    if (!m) return;
+    var tracked = m.stock_qty != null;
+    var w = modal('<div class="modal-head"><h3>Stok — ' + esc(m.name) + '</h3><button class="icon-btn" data-close>✕</button></div>' +
+      '<div class="modal-body stack">' +
+        '<label class="check"><input type="checkbox" id="skTrack"' + (tracked ? ' checked' : '') + '> Batasi stok (satu stok untuk semua outlet)</label>' +
+        '<div id="skBox" class="stack"' + (tracked ? '' : ' hidden') + '>' +
+          '<label class="field"><span>Sisa stok (porsi)</span><input class="input" id="skQty" type="number" min="0" max="99999" step="1" inputmode="numeric" value="' + (tracked ? esc(m.stock_qty) : '') + '"></label>' +
+          '<div class="row wrap" style="gap:6px">' + [-5, -1, 1, 5, 10, 20].map(function (d) { return '<button type="button" class="chip" data-skd="' + d + '">' + (d > 0 ? '+' : '') + d + '</button>'; }).join('') + '</div>' +
+          '<div class="hint">Stok berkurang otomatis saat tamu memesan dan kembali bila pesanan dibatalkan. Stok 0 = tampil Habis di menu tamu.</div>' +
+        '</div>' +
+        '<div class="error-text" id="skErr" hidden></div>' +
+      '</div>' +
+      '<div class="modal-foot"><button class="btn ghost" data-close>Batal</button><button class="btn gold" id="skSave">Simpan Stok</button></div>');
+    var qty = $('#skQty', w);
+    $('#skTrack', w).onchange = function () { $('#skBox', w).hidden = !this.checked; if (this.checked && qty.value === '') qty.value = '0'; if (this.checked) qty.focus(); };
+    $$('[data-skd]', w).forEach(function (b) { b.onclick = function () { qty.value = Math.max(0, (Number(qty.value) || 0) + Number(b.getAttribute('data-skd'))); }; });
+    $('#skSave', w).onclick = function () {
+      var on = $('#skTrack', w).checked, v = qty.value.trim(), err = $('#skErr', w);
+      if (on && (v === '' || !/^\d+$/.test(v) || Number(v) > 99999)) { err.textContent = 'Isi stok dengan angka 0–99999.'; err.hidden = false; return; }
+      var btn = this; busy(btn, true);
+      api('api/menus.php', { method: 'PATCH', body: { id: m.id, stock_qty: on ? Number(v) : null } }).then(function (d) {
+        m.stock_qty = d.stock_qty; closeModal(w); toast(d.stock_qty == null ? 'Stok ' + m.name + ' tidak dibatasi.' : 'Stok ' + m.name + ': ' + d.stock_qty, 'ok'); renderMenuTable();
+      }).catch(function (e) { busy(btn, false); err.textContent = e.message; err.hidden = false; });
+    };
+  }
+
+  /** Kelola kategori menu (admin & FB SPV/Manager): tambah, ganti nama/ikon/nama Inggris, urutkan, hapus. */
+  function categoryManager() {
+    var w = modal('<div class="modal-head"><h3>🏷️ Kelola Kategori Menu</h3><button class="icon-btn" data-close>✕</button></div>' +
+      '<div class="modal-body stack">' +
+        '<div class="hint" style="margin:0">Urutan di sini = urutan kategori di menu tamu. Ganti nama kategori otomatis memindahkan semua menunya. Nama Inggris dipakai saat tamu memilih bahasa EN.</div>' +
+        '<div id="catList"></div>' +
+        '<div class="card flat stack" style="padding:12px"><b class="small">+ Kategori baru</b>' +
+          '<div class="cat-edit"><input class="input sm" id="ncIcon" maxlength="4" placeholder="🍜" aria-label="Ikon (emoji)" style="width:64px;text-align:center">' +
+          '<input class="input sm" id="ncName" maxlength="60" placeholder="Nama kategori, mis. Mie & Pasta" aria-label="Nama kategori">' +
+          '<input class="input sm" id="ncEn" maxlength="60" placeholder="Nama Inggris (opsional)" aria-label="Nama Inggris">' +
+          '<button class="btn gold sm" id="ncAdd">Tambah</button></div></div>' +
+      '</div>' +
+      '<div class="modal-foot"><button class="btn ghost" data-close>Selesai</button></div>', { wide: true });
+    w._onClose = function () { loadMenus(); };
+    function save(body, btn) {
+      busy(btn, true);
+      return api('api/menus.php?action=' + body.action, { method: 'POST', body: body }).then(function (d) {
+        setCategories(d.categories); render(); return d;
+      }).catch(function (e) { toast(e.message, 'err'); busy(btn, false); return null; });
+    }
+    function render() {
+      var box = $('#catList', w);
+      box.innerHTML = '<div class="stack" style="gap:6px">' + CATEGORY_LIST.map(function (c, i) {
+        return '<div class="cat-edit" data-cid="' + c.id + '">' +
+          '<input class="input sm" data-f="icon" maxlength="4" value="' + esc(c.icon || '') + '" aria-label="Ikon ' + esc(c.name) + '" style="width:64px;text-align:center">' +
+          '<input class="input sm" data-f="name" maxlength="60" value="' + esc(c.name) + '" aria-label="Nama kategori">' +
+          '<input class="input sm" data-f="en" maxlength="60" value="' + esc(c.name_en || '') + '" placeholder="Nama Inggris" aria-label="Nama Inggris ' + esc(c.name) + '">' +
+          '<span class="tiny muted nowrap">' + num(c.menu_count) + ' menu</span>' +
+          '<span class="nowrap"><button class="btn ghost xs" data-up="' + i + '"' + (i ? '' : ' disabled') + ' aria-label="Naikkan ' + esc(c.name) + '">▲</button>' +
+          '<button class="btn ghost xs" data-down="' + i + '"' + (i < CATEGORY_LIST.length - 1 ? '' : ' disabled') + ' aria-label="Turunkan ' + esc(c.name) + '">▼</button>' +
+          '<button class="btn xs" data-save="' + c.id + '">Simpan</button>' +
+          '<button class="btn ghost xs" data-cdel="' + c.id + '" style="color:var(--red)"' + (c.menu_count ? ' disabled title="Masih dipakai menu"' : '') + '>Hapus</button></span></div>';
+      }).join('') + '</div>';
+      $$('[data-save]', box).forEach(function (b) {
+        b.onclick = function () {
+          var row = b.closest('[data-cid]');
+          save({ action: 'category_save', id: Number(b.getAttribute('data-save')), icon: $('[data-f=icon]', row).value.trim(), name: $('[data-f=name]', row).value.trim(), name_en: $('[data-f=en]', row).value.trim() }, b)
+            .then(function (d) { if (d) toast('Kategori disimpan.', 'ok'); });
+        };
+      });
+      $$('[data-cdel]', box).forEach(function (b) {
+        b.onclick = function () {
+          var c = CATEGORY_LIST.filter(function (x) { return x.id === Number(b.getAttribute('data-cdel')); })[0];
+          confirmBox('Hapus Kategori', 'Hapus kategori "' + c.name + '"?', 'Hapus').then(function (ok) {
+            if (ok) save({ action: 'category_delete', id: c.id }, b).then(function (d) { if (d) toast('Kategori dihapus.', 'ok'); });
+          });
+        };
+      });
+      function move(i, d, b) {
+        var ids = CATEGORY_LIST.map(function (c) { return c.id; });
+        var x = ids[i]; ids[i] = ids[i + d]; ids[i + d] = x;
+        save({ action: 'category_order', ids: ids }, b);
+      }
+      $$('[data-up]', box).forEach(function (b) { b.onclick = function () { move(Number(b.getAttribute('data-up')), -1, b); }; });
+      $$('[data-down]', box).forEach(function (b) { b.onclick = function () { move(Number(b.getAttribute('data-down')), 1, b); }; });
+    }
+    $('#ncAdd', w).onclick = function () {
+      var name = $('#ncName', w).value.trim();
+      if (name.length < 2) { toast('Isi nama kategori.', 'err'); $('#ncName', w).focus(); return; }
+      var btn = this;
+      save({ action: 'category_save', icon: $('#ncIcon', w).value.trim(), name: name, name_en: $('#ncEn', w).value.trim() }, btn).then(function (d) {
+        if (!d) return;
+        busy(btn, false); $('#ncName', w).value = ''; $('#ncEn', w).value = ''; $('#ncIcon', w).value = ''; toast('Kategori ditambahkan.', 'ok');
+      });
+    };
+    render();
+  }
 
   /** Kompres gambar di browser sebelum upload (hemat kuota & hindari limit upload hosting). */
   function compressImage(file, maxW, asPng) {
@@ -1366,7 +1600,8 @@
 
   function menuForm(m) {
     var isNew = !m;
-    m = m || { name: '', vhp_code: '', category: 'Makanan Utama', base_price: '', tax_service_rate: 21, description: '', image_url: '', is_available: true, outlets: [], outlet_prices: {} };
+    m = m || { name: '', vhp_code: '', category: CATEGORIES[0] || '', base_price: '', tax_service_rate: 21, description: '', image_url: '', is_available: true, stock_qty: null, outlets: [], outlet_prices: {} };
+    var catOpts = CATEGORIES.indexOf(m.category) === -1 && m.category ? [m.category].concat(CATEGORIES) : CATEGORIES;
     var outletRows = OUTLETS.map(function (o, i) {
       var on = m.outlets.indexOf(o) !== -1;
       var cp = m.outlet_prices[o];
@@ -1379,7 +1614,7 @@
         '<div class="grid grid-2">' +
           '<label class="field"><span>Nama Menu *</span><input class="input" id="fName" maxlength="150" value="' + esc(m.name) + '"></label>' +
           '<label class="field"><span>Kode Menu VHP</span><input class="input" id="fVhp" maxlength="30" value="' + esc(m.vhp_code || '') + '"></label>' +
-          '<label class="field"><span>Kategori</span><select class="input" id="fCat">' + CATEGORIES.map(function (c) { return '<option' + (m.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label>' +
+          '<label class="field"><span>Kategori</span><select class="input" id="fCat">' + catOpts.map(function (c) { return '<option' + (m.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label>' +
           '<label class="field"><span>Harga Dasar (Rp) *</span><input class="input" id="fPrice" type="number" min="0" step="500" inputmode="numeric" value="' + esc(m.base_price) + '"></label>' +
         '</div>' +
         '<div><span class="label">Tax & Service (%)</span><div class="row wrap">' +
@@ -1393,7 +1628,12 @@
           '<button type="button" class="btn ghost xs" id="fImgDel"' + (m.image_url ? '' : ' hidden') + '>Hapus foto</button></div></div></div>' +
         '<div><span class="label">Aktif di Outlet * & Harga Khusus</span><div class="card flat" style="padding:4px 12px">' + outletRows + '</div>' +
           '<div class="hint">Kosongkan harga khusus agar outlet mengikuti harga dasar.</div></div>' +
-        '<label class="check"><input type="checkbox" id="fAvail"' + (m.is_available ? ' checked' : '') + '> Tersedia (tidak habis)</label>' +
+        '<div class="row wrap" style="gap:16px;align-items:center">' +
+          '<label class="check"><input type="checkbox" id="fAvail"' + (m.is_available ? ' checked' : '') + '> Tersedia (tidak habis)</label>' +
+          '<label class="check"><input type="checkbox" id="fTrack"' + (m.stock_qty != null ? ' checked' : '') + '> Batasi stok</label>' +
+          '<input class="input sm" id="fStock" type="number" min="0" max="99999" step="1" inputmode="numeric" placeholder="Jumlah" aria-label="Jumlah stok" style="width:120px" value="' + (m.stock_qty != null ? esc(m.stock_qty) : '') + '"' + (m.stock_qty != null ? '' : ' hidden') + '>' +
+        '</div>' +
+        '<div class="hint" style="margin-top:-6px">Stok opsional, satu angka untuk semua outlet. Berkurang saat tamu memesan, kembali bila dibatalkan. Stok 0 = otomatis Habis.</div>' +
         '<div class="error-text" id="fErr" hidden></div>' +
       '</div>' +
       '<div class="modal-foot"><button class="btn ghost" data-close>Batal</button><button class="btn gold" id="fSave">Simpan Menu</button></div>', { wide: true });
@@ -1413,6 +1653,7 @@
       }).catch(function (e) { toast(e.message, 'err'); }).then(function () { inp.disabled = false; inp.value = ''; $('#fSave', w).disabled = false; });
     };
     $('#fImgDel', w).onclick = function () { imageUrl = ''; $('#fImgPrev', w).hidden = true; this.hidden = true; };
+    $('#fTrack', w).onchange = function () { var s = $('#fStock', w); s.hidden = !this.checked; if (this.checked) { if (s.value === '') s.value = '0'; s.focus(); } };
     $('#fSave', w).onclick = function () {
       var err = $('#fErr', w);
       var outlets = $$('[data-o]', w).filter(function (c) { return c.checked; }).map(function (c) {
@@ -1424,11 +1665,13 @@
         id: isNew ? 0 : m.id, name: $('#fName', w).value.trim(), vhp_code: $('#fVhp', w).value.trim(), category: $('#fCat', w).value,
         base_price: $('#fPrice', w).value, tax_service_rate: $('#fRate', w).value, description: $('#fDesc', w).value.trim(),
         image_url: imageUrl, is_available: $('#fAvail', w).checked ? 1 : 0, outlets: outlets,
+        track_stock: $('#fTrack', w).checked ? 1 : 0, stock_qty: $('#fStock', w).value.trim(),
       };
       err.hidden = true;
       if (body.name.length < 2) { err.textContent = 'Nama menu wajib diisi.'; err.hidden = false; return; }
       if (body.base_price === '' || Number(body.base_price) < 0) { err.textContent = 'Harga dasar wajib diisi.'; err.hidden = false; return; }
       if (!outlets.length) { err.textContent = 'Centang minimal 1 outlet.'; err.hidden = false; return; }
+      if (body.track_stock && !/^\d+$/.test(body.stock_qty)) { err.textContent = 'Isi jumlah stok (angka 0 atau lebih), atau hilangkan centang Batasi stok.'; err.hidden = false; return; }
       var btn = this; busy(btn, true);
       api('api/menus.php', { method: 'POST', body: body }).then(function () {
         closeModal(w); toast('Menu disimpan.', 'ok'); loadMenus();

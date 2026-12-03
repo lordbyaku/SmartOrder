@@ -7,7 +7,9 @@
  *  GET  ?action=export&...                                  (staff) export CSV
  *  GET  ?order_code=ORD-1234                                (staff) detail 1 pesanan
  *  POST {client_request_id, outlet, order_type, phone, guest_token, room_number, global_note, items[]}  (tamu, idempotent)
- *  PATCH {order_id|order_code, action: accept|complete|cancel, vhp_bill_no, vhp_staff_name, cancel_reason} (staff)
+ *  PATCH {order_id|order_code, action: accept|complete|cancel, vhp_bill_no, vhp_staff_name, accept_note, cancel_reason} (staff)
+ *
+ * Stok menu (opsional): dikurangi saat pesanan dibuat (dikunci FOR UPDATE), dikembalikan saat dibatalkan.
  */
 declare(strict_types=1);
 require __DIR__ . '/../config/database.php';
@@ -89,6 +91,7 @@ function format_order(array $o, array $items, bool $forStaff): array
         $out['guest_phone'] = $o['guest_phone'];
         $out['vhp_bill_no'] = $o['vhp_bill_no'];
         $out['vhp_staff_name'] = $o['vhp_staff_name'];
+        $out['accept_note'] = $o['accept_note'] ?? null; // catatan internal staff, tidak dikirim ke tamu
         $out['guest_aliases'] = isset($o['aliases']) ? (json_decode((string) $o['aliases'], true) ?: null) : null;
     }
     return $out;
@@ -132,8 +135,8 @@ function report_where(array $q, string $outletScope): array
     $search = str_input($q['q'] ?? '', 80);
     if ($search !== '') {
         $like = like_escape($search);
-        $where[] = '(o.guest_name LIKE ? OR o.guest_phone LIKE ? OR o.room_number LIKE ? OR o.order_code LIKE ? OR o.vhp_bill_no LIKE ?)';
-        array_push($params, $like, $like, $like, $like, $like);
+        $where[] = '(o.guest_name LIKE ? OR o.guest_phone LIKE ? OR o.room_number LIKE ? OR o.order_code LIKE ? OR o.vhp_bill_no LIKE ? OR o.accept_note LIKE ?)';
+        array_push($params, $like, $like, $like, $like, $like, $like);
     }
     return [implode(' AND ', $where), $params, $from, $to];
 }
@@ -189,7 +192,7 @@ if ($method === 'GET') {
             return preg_match('/^[=+\-@\t\r]/', $v) ? "'" . $v : $v;
         };
         fputcsv($fh, ['Tanggal', 'Jam', 'Kode Order', 'Outlet', 'Tipe', 'No. Kamar', 'Nama Tamu', 'No. HP', 'Item',
-            'Catatan', 'Subtotal', 'Tax & Service', 'Total', 'Status', 'No. Bill VHP', 'Staff VHP', 'Alasan Batal'], $delim, '"', '');
+            'Catatan', 'Subtotal', 'Tax & Service', 'Total', 'Status', 'No. Bill VHP', 'Staff VHP', 'Catatan Staff', 'Alasan Batal'], $delim, '"', '');
         foreach ($rows as $r) {
             $itemText = implode(' | ', array_map(static fn($it) => $it['qty'] . 'x ' . $it['menu_name']
                 . ($it['vhp_code'] ? ' [' . $it['vhp_code'] . ']' : '')
@@ -199,7 +202,7 @@ if ($method === 'GET') {
                 date('Y-m-d', $ts), date('H:i', $ts), $r['order_code'], $r['outlet_name'], $r['order_type'],
                 $r['room_number'], $r['guest_name'], $r['guest_phone'], $itemText, $r['global_note'],
                 (int) round((float) $r['subtotal']), (int) round((float) $r['tax_service_amount']), (int) round((float) $r['grand_total']),
-                $r['status'], $r['vhp_bill_no'], $r['vhp_staff_name'], $r['cancel_reason'],
+                $r['status'], $r['vhp_bill_no'], $r['vhp_staff_name'], $r['accept_note'] ?? '', $r['cancel_reason'],
             ]), $delim, '"', '');
         }
         fclose($fh);
@@ -289,6 +292,20 @@ if ($method === 'GET') {
         $newOrders = format_orders($pdo, $n->fetchAll(), true);
     }
 
+    // Auto print printer Bluetooth: pesanan baru untuk outlet pilihan printer (tidak bergantung filter Monitor).
+    $printOrders = null;
+    if ($afterId >= 0 && isset($_GET['print_outlet'])) {
+        $printScope = staff_outlet_scope($staff, (string) $_GET['print_outlet']);
+        if ($printScope === $outletScope) {
+            $printOrders = $newOrders;
+        } else {
+            $pn = $pdo->prepare("SELECT o.*, c.aliases FROM orders o LEFT JOIN customers c ON c.phone = o.guest_phone
+                                 WHERE o.id > ? AND o.status = 'NEW'" . ($printScope !== 'ALL' ? ' AND o.outlet_name = ?' : '') . ' ORDER BY o.id ASC LIMIT 20');
+            $pn->execute($printScope !== 'ALL' ? [$afterId, $printScope] : [$afterId]);
+            $printOrders = format_orders($pdo, $pn->fetchAll(), true);
+        }
+    }
+
     json_ok([
         'orders' => $orders,
         'kpi' => [
@@ -302,6 +319,7 @@ if ($method === 'GET') {
         'max_id' => $maxId,
         'has_new_orders' => count($newOrders) > 0,
         'new_orders' => $newOrders,
+        'print_orders' => $printOrders,
         'outlet_scope' => $outletScope,
         'date' => $date,
         'server_time' => date('Y-m-d H:i:s'),
@@ -404,7 +422,7 @@ if ($method === 'POST') {
     // Hitung ulang harga di server (anti manipulasi harga dari client)
     $ids = array_values(array_unique(array_column($lines, 'menu_id')));
     $inSql = implode(',', array_fill(0, count($ids), '?'));
-    $ms = $pdo->prepare("SELECT m.id, m.vhp_code, m.name, m.is_available, m.tax_service_rate,
+    $ms = $pdo->prepare("SELECT m.id, m.vhp_code, m.name, m.is_available, m.stock_qty, m.tax_service_rate,
                                 COALESCE(mo.custom_price, m.base_price) AS price
                          FROM menus m INNER JOIN menu_outlets mo ON mo.menu_id = m.id AND mo.outlet_name = ?
                          WHERE m.id IN ($inSql)");
@@ -413,17 +431,29 @@ if ($method === 'POST') {
     foreach ($ms->fetchAll() as $m) {
         $menuMap[(int) $m['id']] = $m;
     }
+    // total qty per menu (menu yang sama bisa muncul di beberapa baris dengan catatan berbeda)
+    $need = [];
+    foreach ($lines as $l) {
+        $need[$l['menu_id']] = ($need[$l['menu_id']] ?? 0) + $l['qty'];
+    }
     $unavailable = [];
+    $short = [];
     foreach ($ids as $id) {
         if (!isset($menuMap[$id])) {
             json_error('Sebagian menu tidak tersedia di outlet ini. Muat ulang halaman menu.', 409, ['code' => 'MENU_CHANGED']);
         }
-        if ((int) $menuMap[$id]['is_available'] !== 1) {
+        $stock = $menuMap[$id]['stock_qty'] === null ? null : (int) $menuMap[$id]['stock_qty'];
+        if ((int) $menuMap[$id]['is_available'] !== 1 || $stock === 0) {
             $unavailable[] = $menuMap[$id]['name'];
+        } elseif ($stock !== null && $need[$id] > $stock) {
+            $short[] = $menuMap[$id]['name'] . ' (sisa ' . $stock . ')';
         }
     }
     if ($unavailable) {
         json_error('Menu berikut sedang habis: ' . implode(', ', $unavailable), 409, ['code' => 'SOLD_OUT', 'items' => $unavailable]);
+    }
+    if ($short) {
+        json_error('Stok tidak cukup: ' . implode(', ', $short) . '. Kurangi jumlahnya.', 409, ['code' => 'SOLD_OUT', 'items' => $short]);
     }
 
     $subtotal = 0.0;
@@ -469,11 +499,31 @@ if ($method === 'POST') {
                 ->execute([$requestId, $orderCode, $outlet, $orderType, $room, $phone, $guestName,
                     $globalNote !== '' ? $globalNote : null, $subtotal, $tax, $grand]);
             $orderId = (int) $pdo->lastInsertId();
-            $insItem = $pdo->prepare('INSERT INTO order_items (order_id, menu_id, vhp_code, menu_name, unit_price, tax_service_rate, qty, item_note, line_total)
-                                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+
+            // Stok: kunci baris menu yang stoknya dibatasi, cek ulang, lalu kurangi (aman dari pesanan bersamaan).
+            $deducted = [];
+            $lock = $pdo->prepare("SELECT id, name, stock_qty FROM menus WHERE id IN ($inSql) AND stock_qty IS NOT NULL FOR UPDATE");
+            $lock->execute($ids);
+            $locked = $lock->fetchAll();
+            foreach ($locked as $m) {
+                if ((int) $m['stock_qty'] < $need[(int) $m['id']]) {
+                    $pdo->rollBack();
+                    json_error((int) $m['stock_qty'] > 0
+                        ? 'Stok tidak cukup: ' . $m['name'] . ' (sisa ' . (int) $m['stock_qty'] . '). Kurangi jumlahnya.'
+                        : 'Menu berikut sedang habis: ' . $m['name'], 409, ['code' => 'SOLD_OUT', 'items' => [$m['name']]]);
+                }
+            }
+            $dec = $pdo->prepare('UPDATE menus SET stock_qty = stock_qty - ? WHERE id = ?');
+            foreach ($locked as $m) {
+                $dec->execute([$need[(int) $m['id']], (int) $m['id']]);
+                $deducted[(int) $m['id']] = true;
+            }
+
+            $insItem = $pdo->prepare('INSERT INTO order_items (order_id, menu_id, vhp_code, menu_name, unit_price, tax_service_rate, qty, item_note, line_total, stock_deducted)
+                                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             foreach ($lines as $l) {
                 $insItem->execute([$orderId, $l['menu_id'], $l['vhp_code'], $l['name'], $l['unit_price'], $l['rate'],
-                    $l['qty'], $l['note'] !== '' ? $l['note'] : null, $l['line_total']]);
+                    $l['qty'], $l['note'] !== '' ? $l['note'] : null, $l['line_total'], isset($deducted[$l['menu_id']]) ? 1 : 0]);
             }
             $pdo->prepare('UPDATE customers SET total_orders = total_orders + 1, last_visit_at = NOW()'
                 . ($room !== null ? ', last_room = ?' : '') . ' WHERE phone = ?')
@@ -553,11 +603,12 @@ if ($method === 'PATCH') {
     if ($action === 'accept') {
         $bill = str_input($in['vhp_bill_no'] ?? '', 50);
         $staffName = str_input($in['vhp_staff_name'] ?? '', 80);
+        $note = str_input($in['accept_note'] ?? '', 255);
         if ($staffName === '') {
             $staffName = (string) $staff['full_name'];
         }
-        $upd = $pdo->prepare("UPDATE orders SET status = 'VHP_INPUTTED', vhp_bill_no = ?, vhp_staff_name = ? WHERE id = ? AND status = 'NEW'");
-        $upd->execute([$bill !== '' ? $bill : null, $staffName, $id]);
+        $upd = $pdo->prepare("UPDATE orders SET status = 'VHP_INPUTTED', vhp_bill_no = ?, vhp_staff_name = ?, accept_note = ? WHERE id = ? AND status = 'NEW'");
+        $upd->execute([$bill !== '' ? $bill : null, $staffName, $note !== '' ? $note : null, $id]);
         $msg = 'Pesanan diterima & diposting ke VHP.';
     } elseif ($action === 'complete') {
         $upd = $pdo->prepare("UPDATE orders SET status = 'COMPLETED' WHERE id = ? AND status = 'VHP_INPUTTED'");
@@ -568,10 +619,21 @@ if ($method === 'PATCH') {
         if (mb_strlen($reason, 'UTF-8') < 3) {
             json_error('Alasan pembatalan wajib diisi.', 422);
         }
+        $pdo->beginTransaction();
         $upd = $pdo->prepare("UPDATE orders SET status = 'CANCELLED', cancel_reason = ?,
                                      vhp_staff_name = COALESCE(vhp_staff_name, ?)
                               WHERE id = ? AND status IN ('NEW','VHP_INPUTTED')");
         $upd->execute([$reason, (string) $staff['full_name'], $id]);
+        if ($upd->rowCount() > 0) {
+            // kembalikan stok yang tadi dikurangi oleh pesanan ini
+            $pdo->prepare('UPDATE menus m INNER JOIN (
+                    SELECT menu_id, SUM(qty) AS q FROM order_items
+                    WHERE order_id = ? AND stock_deducted = 1 AND menu_id IS NOT NULL GROUP BY menu_id
+                ) x ON x.menu_id = m.id
+                SET m.stock_qty = m.stock_qty + x.q WHERE m.stock_qty IS NOT NULL')->execute([$id]);
+            $pdo->prepare('UPDATE order_items SET stock_deducted = 0 WHERE order_id = ?')->execute([$id]);
+        }
+        $pdo->commit();
         $msg = 'Pesanan dibatalkan.';
     } else {
         json_error('Aksi tidak dikenal.', 400);

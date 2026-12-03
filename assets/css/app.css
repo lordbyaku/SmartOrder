@@ -237,6 +237,7 @@ button.guest-chip:hover { background: rgba(255, 255, 255, .15); }
 .menu-card .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .menu-card .name { font-weight: 700; font-size: 15px; }
 .menu-card .desc { font-size: 12.5px; color: var(--muted); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.menu-card .stock-left { font-size: 12px; font-weight: 700; color: var(--amber); margin-top: 3px; }
 .menu-card .foot { margin-top: auto; padding-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .menu-card .price { font-weight: 800; color: var(--navy); }
 .menu-card.soldout .thumb, .menu-card.soldout .name, .menu-card.soldout .price { opacity: .5; }
@@ -295,6 +296,15 @@ button.linklike:hover { color: var(--gold-dark, #7a5c1f); }
 .ocard .item .n { flex: 1; }
 .ocard .inote { font-size: 12.5px; color: var(--amber); font-style: italic; }
 .ocard .gnote { font-size: 13px; background: var(--amber-bg); color: #7a4a00; border-radius: 9px; padding: 7px 9px; margin-top: 6px; }
+.ocard .snote { font-size: 12.5px; background: var(--blue-bg); color: #1e3a6e; border-radius: 9px; padding: 6px 9px; margin-top: 6px; }
+.stock-btn { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 13px; font-weight: 700; color: var(--navy); cursor: pointer; }
+.stock-btn.low { background: var(--amber-bg); color: var(--amber); border-color: transparent; }
+.stock-btn.out { background: var(--red-bg); color: var(--red); border-color: transparent; }
+.cat-edit { display: grid; grid-template-columns: 64px minmax(120px, 1fr) minmax(110px, 1fr) auto auto; gap: 6px; align-items: center; }
+@media (max-width: 640px) { .cat-edit { grid-template-columns: 56px 1fr; } .cat-edit > :nth-child(n+3) { grid-column: 1 / -1; } }
+.printer-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; margin-right: 4px; vertical-align: middle; }
+.printer-dot.on { background: #16a34a; }
+.printer-dot.err { background: var(--red); }
 .ocard .actions { display: flex; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid #f1ede5; }
 .ocard .actions .btn { flex: 1; }
 .ocard.highlight { outline: 3px solid var(--gold); outline-offset: 2px; }

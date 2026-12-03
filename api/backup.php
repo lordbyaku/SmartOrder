@@ -28,7 +28,7 @@ const BACKUP_MAX_UPLOAD = 200 * 1024 * 1024;
 // Nama file diberi kode acak supaya tidak bisa ditebak (lapisan pengaman tambahan selain .htaccess folder config).
 const BACKUP_NAME_RE = '/^backup_[0-9]{8}_[0-9]{6}_(manual|auto-restore|auto-clear)(_[a-z0-9\-]{1,40})?_[a-f0-9]{10}\.(zip|json)$/';
 // Urutan tabel: induk dulu (penting untuk insert). login_attempts sengaja tidak di-backup.
-const BACKUP_TABLES = ['customers', 'outlet_settings', 'menus', 'menu_outlets', 'staff_users', 'staff_push_subscriptions',
+const BACKUP_TABLES = ['customers', 'outlet_settings', 'menu_categories', 'menus', 'menu_outlets', 'staff_users', 'staff_push_subscriptions',
     'qr_settings', 'app_settings', 'orders', 'order_items', 'wa_logs'];
 const UPLOAD_DIRS = ['uploads/menus', 'uploads/qr'];
 const UPLOAD_FILE_RE = '/^[A-Za-z0-9_\-]+\.(jpg|jpeg|png|webp)$/';
@@ -50,6 +50,7 @@ function ensure_schema(PDO $pdo): void
 {
     settings_ensure_tables($pdo);
     ensure_manager_role($pdo);
+    schema_upgrade($pdo, true);
 }
 
 function existing_tables(PDO $pdo): array
@@ -262,6 +263,7 @@ function do_restore(PDO $pdo, array $staff, string $path, string $ext): array
         json_error('Restore gagal, data TIDAK berubah: ' . $e->getMessage(), 500);
     }
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    sync_menu_categories($pdo); // backup lama tanpa tabel kategori: kategori menu tetap terdaftar
 
     // Foto: tambahkan / timpa, file lain di server tidak dihapus.
     $photos = 0;

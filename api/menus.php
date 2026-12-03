@@ -5,8 +5,15 @@
  *  GET                              (staff)   seluruh Master Menu + outlets + outlet_prices
  *  POST                             (admin/manager) simpan / perbarui Master Menu (+ sinkron menu_outlets)
  *  POST ?action=copy_outlet         (admin/manager) salin menu ke outlet lain (INSERT IGNORE)
+ *  POST ?action=category_save      (admin/manager) tambah / ubah kategori {id?, name, name_en, icon}
+ *  POST ?action=category_delete    (admin/manager) hapus kategori yang tidak dipakai menu {id}
+ *  POST ?action=category_order     (admin/manager) urutan kategori {ids: [..]}
  *  PATCH {id, is_available}         (staff)   quick toggle Tersedia / Habis
+ *  PATCH {id, stock_qty}            (staff)   atur stok (null = tidak dibatasi)
  *  DELETE {id}                      (admin/manager) hapus menu
+ *
+ * Stok (opsional per menu, satu angka untuk semua outlet): berkurang saat tamu memesan, kembali bila pesanan dibatalkan.
+ * Stok 0 = otomatis tampil Habis di menu tamu.
  */
 declare(strict_types=1);
 require __DIR__ . '/../config/database.php';
@@ -14,7 +21,38 @@ require __DIR__ . '/../config/database.php';
 $method = request_method();
 $pdo = db();
 
-const CATEGORY_ORDER_SQL = "FIELD(m.category, 'Signature', 'Makanan Utama', 'Minuman', 'Camilan & Pastry')";
+const CATEGORY_JOIN_SQL = ' LEFT JOIN menu_categories mc ON mc.name = m.category ';
+const CATEGORY_ORDER_SQL = 'COALESCE(mc.sort_order, 9999), m.category';
+const STOCK_MAX = 99999;
+
+/** Daftar kategori berurutan + jumlah menu yang memakainya. */
+function fetch_categories(PDO $pdo): array
+{
+    $rows = $pdo->query('SELECT c.id, c.name, c.name_en, c.icon, c.sort_order,
+            (SELECT COUNT(*) FROM menus m WHERE m.category = c.name) AS menu_count
+        FROM menu_categories c ORDER BY c.sort_order, c.name')->fetchAll();
+    return array_map(static fn($c) => [
+        'id' => (int) $c['id'], 'name' => $c['name'], 'name_en' => $c['name_en'], 'icon' => $c['icon'],
+        'sort_order' => (int) $c['sort_order'], 'menu_count' => (int) $c['menu_count'],
+    ], $rows);
+}
+
+function stock_value($v): ?int
+{
+    return $v === null ? null : (int) $v;
+}
+
+/** Validasi input stok: null/'' = tidak dibatasi, selain itu bilangan bulat 0..STOCK_MAX. */
+function parse_stock($v): ?int
+{
+    if ($v === null || $v === '') {
+        return null;
+    }
+    if (!is_numeric($v) || (float) $v != (int) $v || (int) $v < 0 || (int) $v > STOCK_MAX) {
+        json_error('Stok harus bilangan bulat 0–' . STOCK_MAX . ' (kosongkan bila tidak dibatasi).', 422);
+    }
+    return (int) $v;
+}
 
 function load_outlet_setting(PDO $pdo, string $outlet): array
 {
@@ -29,7 +67,7 @@ function load_outlet_setting(PDO $pdo, string $outlet): array
 
 function fetch_master_menus(PDO $pdo, ?int $onlyId = null): array
 {
-    $sql = 'SELECT m.* FROM menus m' . ($onlyId ? ' WHERE m.id = ?' : '') . ' ORDER BY ' . CATEGORY_ORDER_SQL . ', m.name';
+    $sql = 'SELECT m.* FROM menus m' . CATEGORY_JOIN_SQL . ($onlyId ? ' WHERE m.id = ?' : '') . ' ORDER BY ' . CATEGORY_ORDER_SQL . ', m.name';
     $st = $pdo->prepare($sql);
     $st->execute($onlyId ? [$onlyId] : []);
     $menus = $st->fetchAll();
@@ -64,6 +102,7 @@ function fetch_master_menus(PDO $pdo, ?int $onlyId = null): array
             'description' => $m['description'],
             'image_url' => $m['image_url'],
             'is_available' => (int) $m['is_available'] === 1,
+            'stock_qty' => stock_value($m['stock_qty']),
             'outlets' => $outlets,
             'outlet_prices' => (object) $outletPrices,
             'updated_at' => $m['updated_at'],
@@ -112,27 +151,35 @@ if ($method === 'GET') {
         if (!is_valid_outlet($outlet)) {
             json_error('Outlet tidak dikenal.', 404);
         }
-        $st = $pdo->prepare('SELECT m.id, m.name, m.category, m.description, m.image_url, m.is_available,
+        $st = $pdo->prepare('SELECT m.id, m.name, m.category, m.description, m.image_url, m.is_available, m.stock_qty,
                                     m.tax_service_rate, COALESCE(mo.custom_price, m.base_price) AS effective_price
                              FROM menus m
-                             INNER JOIN menu_outlets mo ON mo.menu_id = m.id AND mo.outlet_name = ?
+                             INNER JOIN menu_outlets mo ON mo.menu_id = m.id AND mo.outlet_name = ?' . CATEGORY_JOIN_SQL . '
                              ORDER BY ' . CATEGORY_ORDER_SQL . ', m.name');
         $st->execute([$outlet]);
-        $menus = array_map(static fn($m) => [
-            'id' => (int) $m['id'],
-            'name' => $m['name'],
-            'category' => $m['category'],
-            'description' => $m['description'],
-            'image_url' => $m['image_url'],
-            'is_available' => (int) $m['is_available'] === 1,
-            'price' => money($m['effective_price']),
-            'tax_service_rate' => money($m['tax_service_rate']),
-        ], $st->fetchAll());
-        json_ok(['outlet' => load_outlet_setting($pdo, $outlet), 'menus' => $menus, 'server_time' => date('H:i')]);
+        $menus = array_map(static function ($m) {
+            $stock = stock_value($m['stock_qty']);
+            return [
+                'id' => (int) $m['id'],
+                'name' => $m['name'],
+                'category' => $m['category'],
+                'description' => $m['description'],
+                'image_url' => $m['image_url'],
+                // stok 0 = habis otomatis
+                'is_available' => (int) $m['is_available'] === 1 && ($stock === null || $stock > 0),
+                'stock' => $stock,
+                'price' => money($m['effective_price']),
+                'tax_service_rate' => money($m['tax_service_rate']),
+            ];
+        }, $st->fetchAll());
+        $used = array_flip(array_column($menus, 'category'));
+        $cats = array_values(array_map(static fn($c) => ['name' => $c['name'], 'name_en' => $c['name_en'], 'icon' => $c['icon']],
+            array_filter(fetch_categories($pdo), static fn($c) => isset($used[$c['name']]))));
+        json_ok(['outlet' => load_outlet_setting($pdo, $outlet), 'menus' => $menus, 'categories' => $cats, 'server_time' => date('H:i')]);
     }
 
     require_staff();
-    json_ok(['menus' => fetch_master_menus($pdo), 'outlets' => OUTLETS, 'categories' => MENU_CATEGORIES]);
+    json_ok(['menus' => fetch_master_menus($pdo), 'outlets' => OUTLETS, 'categories' => fetch_categories($pdo)]);
 }
 
 /* ============================== POST ============================= */
@@ -140,6 +187,80 @@ if ($method === 'POST' || $method === 'PUT') {
     require_staff('menu');
     $in = read_json();
     $action = (string) ($_GET['action'] ?? ($in['action'] ?? 'save'));
+
+    /* ---------- Kategori menu ---------- */
+    if ($action === 'category_save') {
+        $cid = (int) ($in['id'] ?? 0);
+        $cname = preg_replace('/\s+/u', ' ', str_input($in['name'] ?? '', 60));
+        $cen = preg_replace('/\s+/u', ' ', str_input($in['name_en'] ?? '', 60));
+        $icon = str_input($in['icon'] ?? '', 16);
+        if (mb_strlen($cname, 'UTF-8') < 2) {
+            json_error('Nama kategori minimal 2 karakter.', 422);
+        }
+        if (mb_strlen($icon, 'UTF-8') > 4) {
+            json_error('Ikon cukup 1 emoji.', 422);
+        }
+        $dup = $pdo->prepare('SELECT id FROM menu_categories WHERE name = ? AND id <> ?');
+        $dup->execute([$cname, $cid]);
+        if ($dup->fetchColumn()) {
+            json_error('Kategori "' . $cname . '" sudah ada.', 409);
+        }
+        $pdo->beginTransaction();
+        if ($cid > 0) {
+            $old = $pdo->prepare('SELECT name FROM menu_categories WHERE id = ? FOR UPDATE');
+            $old->execute([$cid]);
+            $oldName = $old->fetchColumn();
+            if ($oldName === false) {
+                $pdo->rollBack();
+                json_error('Kategori tidak ditemukan.', 404);
+            }
+            $pdo->prepare('UPDATE menu_categories SET name = ?, name_en = ?, icon = ? WHERE id = ?')
+                ->execute([$cname, $cen !== '' ? $cen : null, $icon !== '' ? $icon : null, $cid]);
+            if ($oldName !== $cname) { // ganti nama → semua menu di kategori ini ikut pindah
+                $pdo->prepare('UPDATE menus SET category = ? WHERE category = ?')->execute([$cname, $oldName]);
+            }
+            $msg = 'Kategori diperbarui.';
+        } else {
+            $max = (int) $pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM menu_categories')->fetchColumn();
+            $pdo->prepare('INSERT INTO menu_categories (name, name_en, icon, sort_order) VALUES (?, ?, ?, ?)')
+                ->execute([$cname, $cen !== '' ? $cen : null, $icon !== '' ? $icon : null, $max + 10]);
+            $msg = 'Kategori ditambahkan.';
+        }
+        $pdo->commit();
+        json_ok(['categories' => fetch_categories($pdo)], $msg);
+    }
+    if ($action === 'category_delete') {
+        $cid = (int) ($in['id'] ?? 0);
+        $c = $pdo->prepare('SELECT name FROM menu_categories WHERE id = ?');
+        $c->execute([$cid]);
+        $cname = $c->fetchColumn();
+        if ($cname === false) {
+            json_error('Kategori tidak ditemukan.', 404);
+        }
+        $used = $pdo->prepare('SELECT COUNT(*) FROM menus WHERE category = ?');
+        $used->execute([$cname]);
+        if (($n = (int) $used->fetchColumn()) > 0) {
+            json_error('Kategori "' . $cname . '" masih dipakai ' . $n . ' menu. Pindahkan menunya ke kategori lain dulu.', 409);
+        }
+        if ((int) $pdo->query('SELECT COUNT(*) FROM menu_categories')->fetchColumn() <= 1) {
+            json_error('Minimal harus ada 1 kategori.', 409);
+        }
+        $pdo->prepare('DELETE FROM menu_categories WHERE id = ?')->execute([$cid]);
+        json_ok(['categories' => fetch_categories($pdo)], 'Kategori dihapus.');
+    }
+    if ($action === 'category_order') {
+        $ids = array_values(array_filter(array_map('intval', is_array($in['ids'] ?? null) ? $in['ids'] : []), static fn($x) => $x > 0));
+        if (!$ids) {
+            json_error('Urutan kategori tidak valid.', 422);
+        }
+        $up = $pdo->prepare('UPDATE menu_categories SET sort_order = ? WHERE id = ?');
+        $pdo->beginTransaction();
+        foreach ($ids as $i => $cid) {
+            $up->execute([($i + 1) * 10, $cid]);
+        }
+        $pdo->commit();
+        json_ok(['categories' => fetch_categories($pdo)], 'Urutan kategori disimpan.');
+    }
 
     if ($action === 'copy_outlet') {
         $menuId = (int) ($in['menu_id'] ?? 0);
@@ -168,7 +289,8 @@ if ($method === 'POST' || $method === 'PUT') {
     $id = (int) ($in['id'] ?? 0);
     $name = str_input($in['name'] ?? '', 150);
     $vhp = str_input($in['vhp_code'] ?? '', 30);
-    $category = (string) ($in['category'] ?? 'Makanan Utama');
+    $category = str_input($in['category'] ?? '', 60);
+    $stock = parse_stock(!empty($in['track_stock']) ? ($in['stock_qty'] ?? 0) : null);
     $basePrice = $in['base_price'] ?? null;
     $rate = $in['tax_service_rate'] ?? 21;
     $desc = str_input($in['description'] ?? '', 2000);
@@ -179,8 +301,10 @@ if ($method === 'POST' || $method === 'PUT') {
     if (mb_strlen($name, 'UTF-8') < 2) {
         json_error('Nama menu wajib diisi.', 422);
     }
-    if (!in_array($category, MENU_CATEGORIES, true)) {
-        json_error('Kategori tidak valid.', 422);
+    $catOk = $pdo->prepare('SELECT 1 FROM menu_categories WHERE name = ?');
+    $catOk->execute([$category]);
+    if (!$catOk->fetchColumn()) {
+        json_error('Kategori tidak valid. Muat ulang halaman lalu pilih kategori.', 422);
     }
     if (!is_numeric($basePrice) || (float) $basePrice < 0 || (float) $basePrice > 999999999) {
         json_error('Harga dasar tidak valid.', 422);
@@ -204,12 +328,12 @@ if ($method === 'POST' || $method === 'PUT') {
             json_error('Menu tidak ditemukan.', 404);
         }
         $pdo->prepare('UPDATE menus SET vhp_code = ?, name = ?, category = ?, base_price = ?, tax_service_rate = ?,
-                              description = ?, image_url = ?, is_available = ? WHERE id = ?')
-            ->execute([$vhp ?: null, $name, $category, money($basePrice), money($rate), $desc ?: null, $image, $available, $id]);
+                              description = ?, image_url = ?, is_available = ?, stock_qty = ? WHERE id = ?')
+            ->execute([$vhp ?: null, $name, $category, money($basePrice), money($rate), $desc ?: null, $image, $available, $stock, $id]);
     } else {
-        $pdo->prepare('INSERT INTO menus (vhp_code, name, category, base_price, tax_service_rate, description, image_url, is_available)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$vhp ?: null, $name, $category, money($basePrice), money($rate), $desc ?: null, $image, $available]);
+        $pdo->prepare('INSERT INTO menus (vhp_code, name, category, base_price, tax_service_rate, description, image_url, is_available, stock_qty)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$vhp ?: null, $name, $category, money($basePrice), money($rate), $desc ?: null, $image, $available, $stock]);
         $id = (int) $pdo->lastInsertId();
     }
 
@@ -233,6 +357,15 @@ if ($method === 'PATCH') {
     require_staff();
     $in = read_json();
     $id = (int) ($in['id'] ?? 0);
+    if ($id > 0 && array_key_exists('stock_qty', $in)) {
+        $stock = parse_stock($in['stock_qty']);
+        $st = $pdo->prepare('UPDATE menus SET stock_qty = ? WHERE id = ?');
+        $st->execute([$stock, $id]);
+        if ($st->rowCount() === 0) {
+            json_error('Menu tidak ditemukan.', 404);
+        }
+        json_ok(['id' => $id, 'stock_qty' => $stock], $stock === null ? 'Stok tidak dibatasi.' : 'Stok diatur menjadi ' . $stock . '.');
+    }
     if ($id <= 0 || !array_key_exists('is_available', $in)) {
         json_error('Data tidak lengkap.', 422);
     }

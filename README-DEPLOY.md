@@ -47,6 +47,26 @@ Kode QR untuk keempat outlet dibuat dan dicetak dari menu **QR Code** di dashboa
 - Setelah aktif, coba menu **Akun → Kirim Notifikasi Uji**.
 - Ketuk layar sekali setelah membuka dashboard agar alarm suara aktif (aturan autoplay browser).
 
+### Menu: stok & kategori (tab 🍽️ Menu)
+- **Stok (opsional per menu):** centang **Batasi stok** di form menu, atau klik angka di kolom **Stok** (semua role bisa, termasuk kasir). Satu angka stok berlaku untuk semua outlet.
+  - Stok berkurang otomatis saat tamu memesan dan **kembali** bila pesanan dibatalkan.
+  - Stok 0 = menu otomatis tampil **Habis** di HP tamu. Saat stok ditambah, menu kembali tersedia.
+  - Tamu melihat label "Sisa N" bila stok tinggal 10 atau kurang, dan tidak bisa memesan melebihi stok.
+  - Kosongkan / hilangkan centang = stok tidak dibatasi (∞), seperti sebelumnya.
+  - Filter **Stok menipis (≤5)** dan **Habis** di daftar menu membantu cek sebelum jam ramai.
+- **Kelola Kategori** (Admin & FB SPV/Manager): tambah kategori baru, ganti nama, ikon emoji, nama Inggris (untuk tamu yang memilih EN), dan urutan tampil di menu tamu. Ganti nama kategori otomatis memindahkan semua menunya. Kategori hanya bisa dihapus bila tidak dipakai menu.
+
+### Catatan saat Accept order
+- Di jendela **Accept & Post to VHP** ada kolom **Catatan (opsional)**. Catatan ini internal: tampil di kartu pesanan, detail, laporan Transaksi, Transaksi CSV (kolom "Catatan Staff"), struk cetak ulang, dan bisa dicari. **Tidak terlihat oleh tamu.**
+
+### Printer Bluetooth (auto print pesanan baru)
+- Mendukung printer thermal **BLE ESC/POS** 58 mm & 80 mm. Hanya bisa dari **Google Chrome di HP/tablet Android** atau Chrome/Edge di laptop. **iPhone/iPad tidak bisa** (Safari tidak mendukung Web Bluetooth).
+- Cara pakai: nyalakan printer & Bluetooth HP → buka dashboard → tombol **🖨 Printer** di atas → **Sambungkan Printer** → pilih nama printer → **Tes Print** → centang **Auto print** → pilih outlet yang dicetak, lebar kertas, dan jumlah salinan. Tidak perlu pairing di pengaturan Bluetooth HP.
+- Setelah aktif, setiap pesanan baru langsung tercetak di perangkat itu (tidak tergantung filter outlet di Monitor). Setiap pesanan hanya dicetak sekali, dan struk bisa dicetak ulang dari **detail pesanan → Cetak Struk**.
+- Titik di tombol 🖨: hijau = tersambung, merah = auto print aktif tetapi printer terputus. Setelah HP/halaman dimuat ulang, sebagian browser meminta **Sambungkan** lagi.
+- Batasan: auto print hanya berjalan selama dashboard **terbuka** di perangkat itu (layar dijaga tetap menyala). Pesanan yang masuk saat aplikasi tertutup tidak dicetak otomatis. Pengaturan printer disimpan per perangkat.
+- Bila printer tidak muncul di daftar atau tidak mencetak: pastikan printer mendukung **BLE** (bukan hanya Bluetooth klasik/SPP), tidak sedang tersambung ke HP/aplikasi lain, lalu matikan-nyalakan printer.
+
 ### Laporan (tab 📊 Laporan)
 - Pilih **Periode**: Hari ini, Kemarin, 7/30 hari terakhir, Bulan ini, Bulan lalu, Tahun ini, atau **Pilih tanggal…** (dari–sampai, maksimal 366 hari). Bisa difilter per outlet dan tipe pesanan.
 - **Rekap** berisi ringkasan omzet, subtotal, tax & service, rata-rata, item terjual, tamu unik, dan pembatalan. Rincian tersedia per outlet, per hari, per jam (jam tersibuk), per tipe, per kategori, per menu, per staff VHP, alasan batal, serta tamu teratas.
@@ -79,6 +99,7 @@ Alur training yang disarankan: Buat Backup ("sebelum training") → training tra
 - Jika file frontend berubah, naikkan `CACHE_VERSION` di `sw.js` dan `?v=` di `index.html`/`staff.html`.
 - **Jangan** menghapus `config/vapid.php`. Jika terhapus, seluruh HP staf harus mengaktifkan ulang notifikasi.
 - Update dari versi sebelumnya (sebelum ada Laporan lengkap + WhatsApp): cukup timpa file. Tabel baru (`app_settings`, `wa_logs`) dibuat otomatis saat tab Pengaturan pertama kali dibuka, jadi tidak perlu menjalankan ulang setup.
+- Update ke v1.7 (stok, kategori, catatan accept): struktur database diperbarui **otomatis** pada akses pertama setelah deploy (tabel `menu_categories`, kolom `stock_qty`, `accept_note`, `stock_deducted`). Penandanya `config/schema_version.txt`; jika file itu dihapus, pengecekan cukup diulang sekali tanpa mengubah data.
 
 ### Deploy otomatis dari GitHub ke cPanel
 Setiap `sync.bat` (push ke branch `main`), GitHub Actions akan mengecek sintaks PHP lalu meng-upload file ke cPanel lewat FTPS memakai `lftp` (`.github/workflows/deploy-cpanel.yml`).
@@ -111,8 +132,8 @@ Catatan:
 
   | Hak akses | Kasir / Waiter | FB SPV / Manager | Admin |
   |---|:-:|:-:|:-:|
-  | Monitor pesanan, Laporan, tandai menu Habis/Tersedia | ✔ | ✔ | ✔ |
-  | Tambah, edit, hapus menu, upload foto menu, salin menu ke outlet lain | – | ✔ | ✔ |
+  | Monitor pesanan, Laporan, tandai menu Habis/Tersedia, atur stok, printer Bluetooth | ✔ | ✔ | ✔ |
+  | Tambah, edit, hapus menu, upload foto menu, salin menu ke outlet lain, kelola kategori | – | ✔ | ✔ |
   | Jam Outlet, QR Code, Pengguna, Pengaturan WhatsApp | – | – | ✔ |
 
   FB SPV/Manager juga bisa dikunci ke 1 outlet, atau diberi akses "Semua Outlet". Database versi lama otomatis ditambahkan role ini saat Admin pertama kali menyimpan akun FB SPV/Manager.

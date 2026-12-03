@@ -13,7 +13,7 @@ if (defined('GAHC_BOOTSTRAPPED')) {
     return;
 }
 define('GAHC_BOOTSTRAPPED', true);
-define('GAHC_VERSION', '1.6.0');
+define('GAHC_VERSION', '1.7.0');
 define('GAHC_ROOT', dirname(__DIR__));
 
 date_default_timezone_set('Asia/Jakarta');
@@ -26,7 +26,7 @@ if (is_dir(__DIR__ . '/logs') || @mkdir(__DIR__ . '/logs', 0755, true)) {
 
 const OUTLETS = ['Pandan Coffee Shop', 'Kemangi Lobby Lounge', 'Limaran Sky Lounge', 'Room Service'];
 const ROOM_SERVICE = 'Room Service';
-const MENU_CATEGORIES = ['Signature', 'Makanan Utama', 'Minuman', 'Camilan & Pastry'];
+// Kategori menu kini disimpan di tabel menu_categories (bisa ditambah/diedit admin & manager).
 const ORDER_STATUSES = ['NEW', 'VHP_INPUTTED', 'COMPLETED', 'CANCELLED'];
 
 /* ------------------------------------------------------------------ */
@@ -156,7 +156,89 @@ function db(): PDO
     // Samakan zona waktu MySQL dengan WIB agar created_at & jam operasional konsisten.
     $pdo->exec("SET time_zone = '+07:00'");
     $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
+    schema_upgrade($pdo);
     return $pdo;
+}
+
+/* ------------------------------------------------------------------ */
+/* Upgrade struktur database otomatis (tanpa menjalankan ulang setup)  */
+/* ------------------------------------------------------------------ */
+
+/** Naikkan angka ini setiap ada perubahan struktur tabel. */
+const SCHEMA_VERSION = 2;
+const SCHEMA_MARKER = __DIR__ . '/schema_version.txt';
+
+/** Kategori bawaan: [nama, nama Inggris, ikon]. */
+const DEFAULT_CATEGORIES = [
+    ['Signature', 'Chef Signature', '⭐'],
+    ['Makanan Utama', 'Main Course', '🍛'],
+    ['Minuman', 'Drinks & Coffee', '☕'],
+    ['Camilan & Pastry', 'Snacks & Pastry', '🥐'],
+];
+
+function column_exists(PDO $pdo, string $table, string $column): bool
+{
+    // SHOW ... LIKE tidak mendukung placeholder pada prepared statement asli → pakai quote()
+    return (bool) $pdo->query('SHOW COLUMNS FROM `' . $table . '` LIKE ' . $pdo->quote($column))->fetch();
+}
+
+/**
+ * v2 (aplikasi 1.7): tabel menu_categories (kategori bisa ditambah/diedit), menus.category jadi VARCHAR,
+ * menus.stock_qty (stok opsional), order_items.stock_deducted, orders.accept_note (catatan saat accept).
+ * Dicek sekali lalu ditandai di config/schema_version.txt, sehingga request berikutnya tidak memeriksa ulang.
+ */
+function schema_upgrade(PDO $pdo, bool $force = false): void
+{
+    if (!$force && is_file(SCHEMA_MARKER) && (int) @file_get_contents(SCHEMA_MARKER) >= SCHEMA_VERSION) {
+        return;
+    }
+    $locked = (int) $pdo->query("SELECT GET_LOCK('gahc_schema_upgrade', 15)")->fetchColumn() === 1;
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS menu_categories (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(60) NOT NULL UNIQUE,
+            name_en VARCHAR(60) DEFAULT NULL,
+            icon VARCHAR(16) DEFAULT NULL,
+            sort_order INT NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        $col = $pdo->query("SHOW COLUMNS FROM menus LIKE 'category'")->fetch();
+        if ($col && stripos((string) $col['Type'], 'enum') === 0) {
+            $pdo->exec("ALTER TABLE menus MODIFY category VARCHAR(60) NOT NULL DEFAULT 'Makanan Utama'");
+        }
+        if (!column_exists($pdo, 'menus', 'stock_qty')) {
+            $pdo->exec("ALTER TABLE menus ADD COLUMN stock_qty INT DEFAULT NULL COMMENT 'NULL = stok tidak dibatasi' AFTER is_available");
+        }
+        if (!column_exists($pdo, 'order_items', 'stock_deducted')) {
+            $pdo->exec('ALTER TABLE order_items ADD COLUMN stock_deducted TINYINT(1) NOT NULL DEFAULT 0');
+        }
+        if (!column_exists($pdo, 'orders', 'accept_note')) {
+            $pdo->exec("ALTER TABLE orders ADD COLUMN accept_note VARCHAR(255) DEFAULT NULL COMMENT 'Catatan internal staff saat accept' AFTER vhp_staff_name");
+        }
+        if ((int) $pdo->query('SELECT COUNT(*) FROM menu_categories')->fetchColumn() === 0) {
+            $ins = $pdo->prepare('INSERT IGNORE INTO menu_categories (name, name_en, icon, sort_order) VALUES (?, ?, ?, ?)');
+            foreach (DEFAULT_CATEGORIES as $i => $c) {
+                $ins->execute([$c[0], $c[1], $c[2], ($i + 1) * 10]);
+            }
+        }
+        sync_menu_categories($pdo);
+        @file_put_contents(SCHEMA_MARKER, (string) SCHEMA_VERSION);
+    } catch (PDOException $e) {
+        error_log('[GAHC] schema upgrade: ' . $e->getMessage());
+    } finally {
+        if ($locked) {
+            $pdo->query("SELECT RELEASE_LOCK('gahc_schema_upgrade')");
+        }
+    }
+}
+
+/** Pastikan setiap kategori yang dipakai menu terdaftar (mis. setelah restore backup lama). */
+function sync_menu_categories(PDO $pdo): void
+{
+    $pdo->exec("INSERT IGNORE INTO menu_categories (name, sort_order)
+        SELECT DISTINCT m.category, 900 FROM menus m WHERE m.category <> ''");
 }
 
 /* ------------------------------------------------------------------ */
