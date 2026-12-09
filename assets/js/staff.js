@@ -185,10 +185,20 @@
   function boot() {
     registerSW();
     api('api/auth_staff.php').then(function (d) {
+      if (d.theme) applyTheme(d.theme);
       if (d.logged_in) { setUser(d); renderShell(); } else renderLogin();
     }).catch(function (e) {
       app.innerHTML = '<div class="login-wrap"><div class="card login-card center"><p>' + esc(e.message) + '</p><button class="btn" onclick="location.reload()">Muat Ulang</button></div></div>';
     });
+  }
+  /** Terapkan tema tampilan dari server (classic | glass | modern) dan simpan di perangkat agar tidak "berkedip" saat dibuka lagi. */
+  function applyTheme(t) {
+    if (t !== 'glass' && t !== 'modern') t = 'classic';
+    var root = document.documentElement;
+    if (t === 'classic') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t);
+    var meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.setAttribute('content', t === 'modern' ? '#ffffff' : t === 'glass' ? '#0c1f4a' : '#0b192c');
+    try { localStorage.setItem('gahc_theme', t); } catch (e) { /* mode privat */ }
   }
   function setUser(d) {
     state.user = d.user; state.csrf = d.csrf;
@@ -209,7 +219,7 @@
     stopPolling();
     app.innerHTML = '<div class="login-wrap"><div class="card login-card">' +
       '<img class="logo" src="assets/icons/icon-192.png" alt="">' +
-      '<h1 class="center" style="font-family:var(--serif);color:var(--navy);margin:0;font-size:24px;font-weight:700">Smart Outlet Ordering</h1>' +
+      '<h1 class="center" style="font-family:var(--serif);color:var(--heading, var(--navy));margin:0;font-size:24px;font-weight:700">Smart Outlet Ordering</h1>' +
       '<p class="center muted small" style="margin:4px 0 16px">Monitor Kasir & CMS — Grand Artos Hotel &amp; Convention</p>' +
       '<form id="loginForm" class="stack">' +
         '<label class="field"><span>Username</span><input class="input" name="username" autocomplete="username" autocapitalize="none" required></label>' +
@@ -1148,11 +1158,44 @@
   /* PENGATURAN ADMIN (WhatsApp Fonnte + info sistem)                   */
   /* ================================================================== */
   function viewSettings(v) {
-    v.innerHTML = '<h2 class="section-title">Pengaturan Admin</h2><div id="sBody"><div class="skeleton" style="height:160px"></div></div>' +
+    v.innerHTML = '<h2 class="section-title">Pengaturan Admin</h2><div id="themeBody" style="margin-bottom:14px"></div><div id="sBody"><div class="skeleton" style="height:160px"></div></div>' +
       '<div id="bkBody" style="margin-top:14px"><div class="skeleton" style="height:120px"></div></div>';
-    api('api/settings.php').then(function (d) { renderSettings(d); })
+    api('api/settings.php').then(function (d) { renderTheme(d.theme); renderSettings(d); })
       .catch(function (e) { $('#sBody').innerHTML = '<div class="banner warn">' + esc(e.message) + '</div>'; });
     loadBackup();
+  }
+
+  /* ------------------- Tema tampilan ------------------- */
+  var THEMES = [
+    ['classic', 'Klasik', 'Navy & emas khas Grand Artos (bawaan).'],
+    ['glass', 'Liquid Glass', 'Biru tua dengan panel kaca bening berkilau & aksen emas.'],
+    ['modern', 'Clean & Modern', 'Putih bersih, garis tipis, huruf modern tanpa serif.'],
+  ];
+  function renderTheme(cur) {
+    var box = $('#themeBody');
+    if (!box) return;
+    cur = cur || 'classic';
+    box.innerHTML = '<div class="card stack">' +
+      '<div class="row wrap"><h3 class="spacer" style="margin:0">🎨 Tema Tampilan</h3><span class="tiny muted">Berlaku untuk halaman tamu & dashboard staff</span></div>' +
+      '<div class="theme-grid" role="radiogroup" aria-label="Pilih tema tampilan">' + THEMES.map(function (t) {
+        var on = t[0] === cur;
+        return '<button type="button" class="theme-tile' + (on ? ' active' : '') + '" role="radio" aria-checked="' + on + '" data-theme-pick="' + t[0] + '">' +
+          '<span class="theme-prev tp-' + t[0] + '" aria-hidden="true"><i class="h"></i><i class="c"></i><i class="c"></i><i class="b"></i></span>' +
+          '<span class="theme-name">' + esc(t[1]) + (on ? ' <span class="badge green">Aktif</span>' : '') + '</span>' +
+          '<span class="tiny muted">' + esc(t[2]) + '</span></button>';
+      }).join('') + '</div>' +
+      '<div class="hint" style="margin:0">Tamu melihat tema baru saat membuka / memuat ulang halaman menu.</div>' +
+    '</div>';
+    $$('[data-theme-pick]', box).forEach(function (b) {
+      b.onclick = function () {
+        var t = b.getAttribute('data-theme-pick');
+        if (t === cur) return;
+        busy(b, true);
+        api('api/settings.php', { method: 'POST', body: { action: 'save_theme', theme: t } }).then(function (d) {
+          applyTheme(d.theme); renderTheme(d.theme); toast('Tema "' + THEMES.filter(function (x) { return x[0] === d.theme; })[0][1] + '" diterapkan.', 'ok');
+        }).catch(function (e) { busy(b, false); toast(e.message, 'err'); });
+      };
+    });
   }
 
   /* ------------------- Backup, Restore & Clear Transaksi ------------------- */
@@ -1196,7 +1239,7 @@
           'Menu, harga, jam outlet, akun staff, pengaturan QR & WhatsApp <b>tidak</b> dihapus. Backup otomatis dibuat sebelum menghapus, jadi bisa di-restore jika keliru.</p>' +
         '<label class="row small" style="gap:8px"><input type="checkbox" id="clrCust" checked> Hapus juga data tamu (' + num(c.customers) + ' nomor HP dari transaksi uji coba)</label>' +
         '<label class="row small" style="gap:8px"><input type="checkbox" id="clrWa" checked> Hapus juga log WhatsApp (' + num(c.wa_logs) + ')</label>' +
-        '<div class="row wrap"><span class="spacer"></span><button class="btn" id="clrBtn" style="background:var(--red);color:#fff">Hapus Data Transaksi…</button></div>' +
+        '<div class="row wrap"><span class="spacer"></span><button class="btn red" id="clrBtn">Hapus Data Transaksi…</button></div>' +
       '</div>';
 
     $('#bkCreate').onclick = function () {
@@ -1257,7 +1300,7 @@
         '<label class="field"><span>Ketik <b>' + esc(word) + '</b> untuk konfirmasi</span><input class="input" id="dfWord" autocomplete="off" autocapitalize="characters"></label>' +
         '<label class="field"><span>Password akun Admin Anda</span><input class="input" id="dfPass" type="password" autocomplete="current-password"></label>' +
         '<div class="error-text" id="dfErr" hidden></div></div>' +
-      '<div class="modal-foot"><button class="btn ghost" data-close>Batal</button><button class="btn" id="dfOk" style="background:var(--red);color:#fff" disabled>' + esc(okLabel) + '</button></div>');
+      '<div class="modal-foot"><button class="btn ghost" data-close>Batal</button><button class="btn red" id="dfOk" disabled>' + esc(okLabel) + '</button></div>');
     var ok = $('#dfOk', w), wordIn = $('#dfWord', w), passIn = $('#dfPass', w);
     function check() { ok.disabled = wordIn.value.trim().toUpperCase() !== word || !passIn.value; }
     wordIn.oninput = check; passIn.oninput = check;
@@ -1389,10 +1432,6 @@
     CATEGORY_LIST = list;
     CATEGORIES = list.map(function (c) { return c.name; });
   }
-  function catIcon(name) {
-    var c = CATEGORY_LIST.filter(function (x) { return x.name === name; })[0];
-    return (c && c.icon) || '🍽️';
-  }
   function fillCatFilter() {
     var sel = $('#mCat');
     if (!sel) return;
@@ -1427,7 +1466,7 @@
         }).join('');
         return '<tr><td>' + (m.image_url ? '<img class="thumb-sm" src="' + esc(m.image_url) + '" alt="" loading="lazy">' : '<div class="thumb-sm">🍽️</div>') + '</td>' +
           '<td><div class="bold">' + esc(m.name) + '</div><div class="tiny muted">' + esc(m.vhp_code || '—') + '</div></td>' +
-          '<td class="small">' + esc(catIcon(m.category) + ' ' + m.category) + '</td>' +
+          '<td class="small">' + esc(m.category) + '</td>' +
           '<td class="right nowrap">' + fmt(m.base_price) + '</td>' +
           '<td class="small">' + esc(+m.tax_service_rate) + '%</td>' +
           '<td>' + outlets + '</td>' +
@@ -1504,8 +1543,7 @@
         '<div class="hint" style="margin:0">Urutan di sini = urutan kategori di menu tamu. Ganti nama kategori otomatis memindahkan semua menunya. Nama Inggris dipakai saat tamu memilih bahasa EN.</div>' +
         '<div id="catList"></div>' +
         '<div class="card flat stack" style="padding:12px"><b class="small">+ Kategori baru</b>' +
-          '<div class="cat-edit"><input class="input sm" id="ncIcon" maxlength="4" placeholder="🍜" aria-label="Ikon (emoji)" style="width:64px;text-align:center">' +
-          '<input class="input sm" id="ncName" maxlength="60" placeholder="Nama kategori, mis. Mie & Pasta" aria-label="Nama kategori">' +
+          '<div class="cat-edit cat-new"><input class="input sm" id="ncName" maxlength="60" placeholder="Nama kategori, mis. Mie & Pasta" aria-label="Nama kategori">' +
           '<input class="input sm" id="ncEn" maxlength="60" placeholder="Nama Inggris (opsional)" aria-label="Nama Inggris">' +
           '<button class="btn gold sm" id="ncAdd">Tambah</button></div></div>' +
       '</div>' +
@@ -1521,7 +1559,6 @@
       var box = $('#catList', w);
       box.innerHTML = '<div class="stack" style="gap:6px">' + CATEGORY_LIST.map(function (c, i) {
         return '<div class="cat-edit" data-cid="' + c.id + '">' +
-          '<input class="input sm" data-f="icon" maxlength="4" value="' + esc(c.icon || '') + '" aria-label="Ikon ' + esc(c.name) + '" style="width:64px;text-align:center">' +
           '<input class="input sm" data-f="name" maxlength="60" value="' + esc(c.name) + '" aria-label="Nama kategori">' +
           '<input class="input sm" data-f="en" maxlength="60" value="' + esc(c.name_en || '') + '" placeholder="Nama Inggris" aria-label="Nama Inggris ' + esc(c.name) + '">' +
           '<span class="tiny muted nowrap">' + num(c.menu_count) + ' menu</span>' +
@@ -1533,7 +1570,7 @@
       $$('[data-save]', box).forEach(function (b) {
         b.onclick = function () {
           var row = b.closest('[data-cid]');
-          save({ action: 'category_save', id: Number(b.getAttribute('data-save')), icon: $('[data-f=icon]', row).value.trim(), name: $('[data-f=name]', row).value.trim(), name_en: $('[data-f=en]', row).value.trim() }, b)
+          save({ action: 'category_save', id: Number(b.getAttribute('data-save')), name: $('[data-f=name]', row).value.trim(), name_en: $('[data-f=en]', row).value.trim() }, b)
             .then(function (d) { if (d) toast('Kategori disimpan.', 'ok'); });
         };
       });
@@ -1557,9 +1594,9 @@
       var name = $('#ncName', w).value.trim();
       if (name.length < 2) { toast('Isi nama kategori.', 'err'); $('#ncName', w).focus(); return; }
       var btn = this;
-      save({ action: 'category_save', icon: $('#ncIcon', w).value.trim(), name: name, name_en: $('#ncEn', w).value.trim() }, btn).then(function (d) {
+      save({ action: 'category_save', name: name, name_en: $('#ncEn', w).value.trim() }, btn).then(function (d) {
         if (!d) return;
-        busy(btn, false); $('#ncName', w).value = ''; $('#ncEn', w).value = ''; $('#ncIcon', w).value = ''; toast('Kategori ditambahkan.', 'ok');
+        busy(btn, false); $('#ncName', w).value = ''; $('#ncEn', w).value = ''; toast('Kategori ditambahkan.', 'ok');
       });
     };
     render();

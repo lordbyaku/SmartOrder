@@ -5,6 +5,7 @@
  *  POST {action:'save_wa', ...} → simpan pengaturan WhatsApp
  *  POST {action:'test_wa', outlet?, target?} → kirim pesan uji (contoh pesanan)
  *  POST {action:'device_wa'}   → cek status device & kuota Fonnte
+ *  POST {action:'save_theme', theme: classic|glass|modern} → tema tampilan (tamu & staff)
  */
 declare(strict_types=1);
 require __DIR__ . '/../config/database.php';
@@ -44,6 +45,7 @@ if ($method === 'GET') {
             'placeholders' => ['{kode}', '{outlet}', '{tipe}', '{kamar}', '{nama}', '{hp}', '{waktu}', '{items}', '{jumlah_item}', '{catatan}', '{subtotal}', '{pajak}', '{total}', '{link}'],
             'stats_7d' => ['total' => (int) $stats['total'], 'ok' => (int) $stats['ok']],
         ],
+        'theme' => app_theme($pdo),
         'wa_logs' => array_map(static fn($l) => [
             'id' => (int) $l['id'], 'order_code' => $l['order_code'], 'outlet_name' => $l['outlet_name'], 'target' => $l['target'],
             'event' => $l['event'], 'success' => (bool) $l['success'], 'response' => $l['response'], 'created_at' => $l['created_at'],
@@ -68,6 +70,15 @@ if ($method !== 'POST') {
 
 $in = read_json();
 $action = (string) ($in['action'] ?? '');
+
+if ($action === 'save_theme') {
+    $theme = (string) ($in['theme'] ?? '');
+    if (!in_array($theme, APP_THEMES, true)) {
+        json_error('Tema tidak dikenal.', 422);
+    }
+    settings_set($pdo, ['ui_theme' => $theme]);
+    json_ok(['theme' => $theme], 'Tema tampilan disimpan.');
+}
 
 if ($action === 'save_wa') {
     $targets = [];

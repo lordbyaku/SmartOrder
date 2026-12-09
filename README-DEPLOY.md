@@ -54,7 +54,7 @@ Kode QR untuk keempat outlet dibuat dan dicetak dari menu **QR Code** di dashboa
   - Tamu melihat label "Sisa N" bila stok tinggal 10 atau kurang, dan tidak bisa memesan melebihi stok.
   - Kosongkan / hilangkan centang = stok tidak dibatasi (∞), seperti sebelumnya.
   - Filter **Stok menipis (≤5)** dan **Habis** di daftar menu membantu cek sebelum jam ramai.
-- **Kelola Kategori** (Admin & FB SPV/Manager): tambah kategori baru, ganti nama, ikon emoji, nama Inggris (untuk tamu yang memilih EN), dan urutan tampil di menu tamu. Ganti nama kategori otomatis memindahkan semua menunya. Kategori hanya bisa dihapus bila tidak dipakai menu.
+- **Kelola Kategori** (Admin & FB SPV/Manager): tambah kategori baru, ganti nama, nama Inggris (untuk tamu yang memilih EN), dan urutan tampil di menu tamu. Ganti nama kategori otomatis memindahkan semua menunya. Kategori hanya bisa dihapus bila tidak dipakai menu.
 
 ### Catatan saat Accept order
 - Di jendela **Accept & Post to VHP** ada kolom **Catatan (opsional)**. Catatan ini internal: tampil di kartu pesanan, detail, laporan Transaksi, Transaksi CSV (kolom "Catatan Staff"), struk cetak ulang, dan bisa dicari. **Tidak terlihat oleh tamu.**
@@ -66,6 +66,9 @@ Kode QR untuk keempat outlet dibuat dan dicetak dari menu **QR Code** di dashboa
 - Titik di tombol 🖨: hijau = tersambung, merah = auto print aktif tetapi printer terputus. Setelah HP/halaman dimuat ulang, sebagian browser meminta **Sambungkan** lagi.
 - Batasan: auto print hanya berjalan selama dashboard **terbuka** di perangkat itu (layar dijaga tetap menyala). Pesanan yang masuk saat aplikasi tertutup tidak dicetak otomatis. Pengaturan printer disimpan per perangkat.
 - Bila printer tidak muncul di daftar atau tidak mencetak: pastikan printer mendukung **BLE** (bukan hanya Bluetooth klasik/SPP), tidak sedang tersambung ke HP/aplikasi lain, lalu matikan-nyalakan printer.
+
+### Tema tampilan (tab 🛠️ Pengaturan, Admin saja)
+Pilih **Klasik** (navy & emas, bawaan), **Liquid Glass** (latar biru tua dengan panel kaca bening berkilau & aksen emas), atau **Clean & Modern** (putih bersih, garis tipis, huruf tanpa serif). Tema berlaku untuk halaman tamu dan dashboard staff. Perangkat lain ikut berganti saat halaman dibuka atau dimuat ulang. Kartu QR dan struk cetak tetap memakai gaya klasik.
 
 ### Laporan (tab 📊 Laporan)
 - Pilih **Periode**: Hari ini, Kemarin, 7/30 hari terakhir, Bulan ini, Bulan lalu, Tahun ini, atau **Pilih tanggal…** (dari–sampai, maksimal 366 hari). Bisa difilter per outlet dan tipe pesanan.

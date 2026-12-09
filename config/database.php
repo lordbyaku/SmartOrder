@@ -13,7 +13,7 @@ if (defined('GAHC_BOOTSTRAPPED')) {
     return;
 }
 define('GAHC_BOOTSTRAPPED', true);
-define('GAHC_VERSION', '1.7.0');
+define('GAHC_VERSION', '1.8.0');
 define('GAHC_ROOT', dirname(__DIR__));
 
 date_default_timezone_set('Asia/Jakarta');
@@ -232,6 +232,19 @@ function schema_upgrade(PDO $pdo, bool $force = false): void
             $pdo->query("SELECT RELEASE_LOCK('gahc_schema_upgrade')");
         }
     }
+}
+
+/** Tema tampilan aplikasi (dipilih Admin di tab Pengaturan, berlaku untuk tamu & staff). */
+const APP_THEMES = ['classic', 'glass', 'modern'];
+
+function app_theme(PDO $pdo): string
+{
+    try {
+        $v = $pdo->query("SELECT setting_value FROM app_settings WHERE setting_key = 'ui_theme'")->fetchColumn();
+    } catch (Throwable $e) {
+        $v = false; // tabel app_settings belum ada (instalasi lama)
+    }
+    return in_array($v, APP_THEMES, true) ? $v : 'classic';
 }
 
 /** Pastikan setiap kategori yang dipakai menu terdaftar (mis. setelah restore backup lama). */

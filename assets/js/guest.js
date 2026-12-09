@@ -9,7 +9,6 @@
   var ROOM_SERVICE = 'Room Service';
   // Kategori (urutan, ikon, nama Inggris) diambil dari server; ini hanya cadangan bila server versi lama.
   var CATEGORIES = ['Signature', 'Makanan Utama', 'Minuman', 'Camilan & Pastry'];
-  var CAT_ICON = { 'Signature': '⭐', 'Makanan Utama': '🍛', 'Minuman': '☕', 'Camilan & Pastry': '🥐' };
   var CAT_EN = {};
   var LS_SESSION = 'gahc_guest';
   var LS_LANG = 'gahc_lang';
@@ -151,6 +150,15 @@
     state.orderType = state.outlet === ROOM_SERVICE ? 'Room Service' : (t === 'Dine In' || t === 'Take Away' ? t : null);
   }
 
+  /** Terapkan tema tampilan dari server (classic | glass | modern) dan simpan di perangkat agar tidak "berkedip" saat dibuka lagi. */
+  function applyTheme(t) {
+    if (t !== 'glass' && t !== 'modern') t = 'classic';
+    var root = document.documentElement;
+    if (t === 'classic') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t);
+    var meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.setAttribute('content', t === 'modern' ? '#ffffff' : t === 'glass' ? '#0c1f4a' : '#0b192c');
+    try { localStorage.setItem('gahc_theme', t); } catch (e) { /* mode privat */ }
+  }
   function T() { return I18N[state.lang]; }
   /** Nama kategori sesuai bahasa: nama Inggris dari admin, lalu terjemahan bawaan, lalu nama aslinya. */
   function catLabel(c) {
@@ -437,11 +445,12 @@
     if (!m.is_available) action = '<span class="badge red">' + esc(t.soldOut) + '</span>';
     else if (q > 0) action = '<div class="qty" role="group" aria-label="' + esc(t.qtyOf + ' ' + m.name) + '"><button data-action="dec" data-id="' + m.id + '" aria-label="' + esc(t.decItem + ' ' + m.name) + '">−</button><span aria-live="polite">' + q + '</span><button data-action="inc" data-id="' + m.id + '" aria-label="' + esc(t.incItem + ' ' + m.name) + '"' + (canOrder ? '' : ' disabled') + '>+</button></div>';
     else action = '<button class="add-btn" data-action="inc" data-id="' + m.id + '" aria-label="' + esc(t.add + ' ' + m.name) + '"' + (canOrder ? '' : ' disabled') + '>+ ' + esc(t.add) + '</button>';
+    var initial = esc((String(m.name || '').trim().charAt(0) || '•').toUpperCase());
     var img = m.image_url
-      ? '<img src="' + esc(thumbUrl(m.image_url)) + '" data-full="' + esc(m.image_url) + '" data-ico="' + (CAT_ICON[m.category] || '🍽️') + '" alt="" loading="lazy" decoding="async" width="92" height="92">'
-      : (CAT_ICON[m.category] || '🍽️');
+      ? '<img src="' + esc(thumbUrl(m.image_url)) + '" data-full="' + esc(m.image_url) + '" data-ico="' + initial + '" alt="" loading="lazy" decoding="async" width="92" height="92">'
+      : initial;
     return '<div class="menu-card' + (m.is_available ? '' : ' soldout') + '">' +
-      '<div class="thumb">' + img + '</div>' +
+      '<div class="thumb" aria-hidden="true">' + img + '</div>' +
       '<div class="info"><div class="name">' + esc(m.name) + '</div>' +
         (m.description ? '<div class="desc">' + esc(m.description) + '</div>' : '') +
         (m.is_available && m.stock != null && m.stock <= 10 ? '<div class="stock-left">' + esc(t.stockLeft(m.stock)) + '</div>' : '') +
@@ -451,7 +460,7 @@
   /** Foto menu versi kecil (dibuat otomatis saat upload). Foto lama tanpa versi kecil → otomatis pakai foto asli. */
   var noThumb = {}; // foto lama tanpa thumbnail: cukup sekali 404, selanjutnya langsung pakai foto asli
   function thumbUrl(u) { return !noThumb[u] && /^uploads\/menus\/menu_[A-Za-z0-9_]+\.jpg$/.test(u) && !/_t\.jpg$/.test(u) ? u.replace(/\.jpg$/, '_t.jpg') : u; }
-  // Gagal memuat foto: coba foto asli dulu, kalau tetap gagal tampilkan ikon kategori.
+  // Gagal memuat foto: coba foto asli dulu, kalau tetap gagal tampilkan huruf awal nama menu.
   document.addEventListener('error', function (e) {
     var img = e.target;
     if (!img || img.tagName !== 'IMG' || !img.hasAttribute('data-ico')) return;
@@ -475,7 +484,7 @@
       el.innerHTML = CATEGORIES.map(function (c) {
         var items = list.filter(function (m) { return m.category === c; });
         if (!items.length) return '';
-        return '<h3 class="cat-title">' + esc(CAT_ICON[c] || '') + ' ' + esc(catLabel(c)) + '</h3><div class="menu-grid">' + items.map(menuCardHTML).join('') + '</div>';
+        return '<h3 class="cat-title">' + esc(catLabel(c)) + '</h3><div class="menu-grid">' + items.map(menuCardHTML).join('') + '</div>';
       }).join('');
       // menu dengan kategori yang belum terdaftar (server lama) tetap tampil
       var rest = list.filter(function (m) { return CATEGORIES.indexOf(m.category) === -1; });
@@ -676,7 +685,7 @@
   function showCashierModal(order) {
     var t = T();
     var w = openModal('<div class="modal-body center" style="padding-top:24px">' +
-      '<div class="success-ico">✓</div><h3 style="margin:0 0 8px;color:var(--navy)">' + esc(t.cashierTitle) + '</h3>' +
+      '<div class="success-ico">✓</div><h3 style="margin:0 0 8px;color:var(--heading, var(--navy))">' + esc(t.cashierTitle) + '</h3>' +
       '<p style="font-size:16px;margin:0 0 12px">' + esc(t.cashierMsg) + '</p>' +
       '<div class="badge gold" style="font-size:14px;padding:6px 14px">' + esc(t.orderCode) + ': ' + esc(order.order_code) + '</div>' +
       '<p class="bold" style="margin:12px 0 0">' + esc(t.total) + ': ' + fmt(order.grand_total) + '</p></div>' +
@@ -856,10 +865,11 @@
     return api('api/menus.php?outlet=' + encodeURIComponent(state.outlet)).then(function (d) {
       state.outletInfo = d.outlet;
       state.menus = d.menus || [];
+      if (d.theme) applyTheme(d.theme);
       if (d.categories && d.categories.length) {
         CATEGORIES = d.categories.map(function (c) { return c.name; });
-        CAT_ICON = {}; CAT_EN = {};
-        d.categories.forEach(function (c) { CAT_ICON[c.name] = c.icon || '🍽️'; if (c.name_en) CAT_EN[c.name] = c.name_en; });
+        CAT_EN = {};
+        d.categories.forEach(function (c) { if (c.name_en) CAT_EN[c.name] = c.name_en; });
       }
       state.loadError = null;
       // buang item keranjang yang sudah tidak ada di outlet ini

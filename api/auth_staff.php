@@ -26,7 +26,7 @@ function public_user(array $s): array
 if ($method === 'GET') {
     $staff = current_staff();
     if (!$staff) {
-        json_ok(['logged_in' => false]);
+        json_ok(['logged_in' => false, 'theme' => app_theme(db())]);
     }
     // Sinkronkan data user (role/outlet bisa diubah admin) & pastikan akun masih ada.
     $stmt = db()->prepare('SELECT id, username, full_name, role, assigned_outlet FROM staff_users WHERE id = ?');
@@ -35,13 +35,13 @@ if ($method === 'GET') {
     if (!$row) {
         $_SESSION = [];
         session_destroy();
-        json_ok(['logged_in' => false]);
+        json_ok(['logged_in' => false, 'theme' => app_theme(db())]);
     }
     $_SESSION['staff'] = public_user($row);
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(32));
     }
-    json_ok(['logged_in' => true, 'user' => $_SESSION['staff'], 'csrf' => $_SESSION['csrf'], 'outlets' => OUTLETS]);
+    json_ok(['logged_in' => true, 'user' => $_SESSION['staff'], 'csrf' => $_SESSION['csrf'], 'outlets' => OUTLETS, 'theme' => app_theme(db())]);
 }
 
 if ($method !== 'POST') {
@@ -92,7 +92,7 @@ if ($action === 'login') {
     $_SESSION['staff'] = public_user($user);
     $_SESSION['csrf'] = bin2hex(random_bytes(32));
     $_SESSION['login_at'] = time();
-    json_ok(['logged_in' => true, 'user' => $_SESSION['staff'], 'csrf' => $_SESSION['csrf'], 'outlets' => OUTLETS], 'Login berhasil.');
+    json_ok(['logged_in' => true, 'user' => $_SESSION['staff'], 'csrf' => $_SESSION['csrf'], 'outlets' => OUTLETS, 'theme' => app_theme(db())], 'Login berhasil.');
 }
 
 if ($action === 'logout') {

@@ -175,7 +175,7 @@ if ($method === 'GET') {
         $used = array_flip(array_column($menus, 'category'));
         $cats = array_values(array_map(static fn($c) => ['name' => $c['name'], 'name_en' => $c['name_en'], 'icon' => $c['icon']],
             array_filter(fetch_categories($pdo), static fn($c) => isset($used[$c['name']]))));
-        json_ok(['outlet' => load_outlet_setting($pdo, $outlet), 'menus' => $menus, 'categories' => $cats, 'server_time' => date('H:i')]);
+        json_ok(['outlet' => load_outlet_setting($pdo, $outlet), 'menus' => $menus, 'categories' => $cats, 'theme' => app_theme($pdo), 'server_time' => date('H:i')]);
     }
 
     require_staff();
