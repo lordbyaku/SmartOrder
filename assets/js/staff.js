@@ -1171,31 +1171,51 @@
     ['glass', 'Liquid Glass', 'Biru tua dengan panel kaca bening berkilau & aksen emas.'],
     ['modern', 'Clean & Modern', 'Putih bersih, garis tipis, huruf modern tanpa serif.'],
   ];
-  function renderTheme(cur) {
+  function themeName(id) { return (THEMES.filter(function (x) { return x[0] === id; })[0] || THEMES[0])[1]; }
+  function renderTheme(saved, savedNow) {
     var box = $('#themeBody');
     if (!box) return;
-    cur = cur || 'classic';
+    saved = saved || 'classic';
+    var picked = saved;
     box.innerHTML = '<div class="card stack">' +
       '<div class="row wrap"><h3 class="spacer" style="margin:0">🎨 Tema Tampilan</h3><span class="tiny muted">Berlaku untuk halaman tamu & dashboard staff</span></div>' +
       '<div class="theme-grid" role="radiogroup" aria-label="Pilih tema tampilan">' + THEMES.map(function (t) {
-        var on = t[0] === cur;
-        return '<button type="button" class="theme-tile' + (on ? ' active' : '') + '" role="radio" aria-checked="' + on + '" data-theme-pick="' + t[0] + '">' +
+        return '<button type="button" class="theme-tile" role="radio" data-theme-pick="' + t[0] + '">' +
           '<span class="theme-prev tp-' + t[0] + '" aria-hidden="true"><i class="h"></i><i class="c"></i><i class="c"></i><i class="b"></i></span>' +
-          '<span class="theme-name">' + esc(t[1]) + (on ? ' <span class="badge green">Aktif</span>' : '') + '</span>' +
+          '<span class="theme-name">' + esc(t[1]) + ' <span class="badge" data-tag></span></span>' +
           '<span class="tiny muted">' + esc(t[2]) + '</span></button>';
       }).join('') + '</div>' +
-      '<div class="hint" style="margin:0">Tamu melihat tema baru saat membuka / memuat ulang halaman menu.</div>' +
+      '<div class="row wrap" style="gap:10px">' +
+        '<div class="spacer small" id="themeStatus" role="status" aria-live="polite"></div>' +
+        '<button type="button" class="btn gold" id="themeSave">💾 Simpan Tema</button>' +
+      '</div>' +
+      '<div class="hint" style="margin:0">Pilih tema lalu tekan <b>Simpan Tema</b>. Perangkat lain (HP tamu & kasir) memakai tema baru saat halaman dibuka / dimuat ulang.</div>' +
     '</div>';
+    function paint(justSaved) {
+      $$('[data-theme-pick]', box).forEach(function (b) {
+        var id = b.getAttribute('data-theme-pick'), on = id === picked, tag = $('[data-tag]', b);
+        b.classList.toggle('active', on); b.setAttribute('aria-checked', String(on));
+        if (id === saved) { tag.className = 'badge green'; tag.textContent = 'Aktif'; tag.hidden = false; }
+        else if (on) { tag.className = 'badge amber'; tag.textContent = 'Dipilih'; tag.hidden = false; }
+        else tag.hidden = true;
+      });
+      var st = $('#themeStatus', box);
+      if (picked !== saved) st.innerHTML = '<span class="badge amber">● Belum disimpan</span> <span class="muted">Tema aktif masih <b>' + esc(themeName(saved)) + '</b>.</span>';
+      else st.innerHTML = '<span class="badge green">✔ Tersimpan</span> <span class="muted">Tema aktif: <b>' + esc(themeName(saved)) + '</b>' + (justSaved ? ' · disimpan pukul ' + esc(justSaved) : '') + '</span>';
+    }
     $$('[data-theme-pick]', box).forEach(function (b) {
-      b.onclick = function () {
-        var t = b.getAttribute('data-theme-pick');
-        if (t === cur) return;
-        busy(b, true);
-        api('api/settings.php', { method: 'POST', body: { action: 'save_theme', theme: t } }).then(function (d) {
-          applyTheme(d.theme); renderTheme(d.theme); toast('Tema "' + THEMES.filter(function (x) { return x[0] === d.theme; })[0][1] + '" diterapkan.', 'ok');
-        }).catch(function (e) { busy(b, false); toast(e.message, 'err'); });
-      };
+      b.onclick = function () { picked = b.getAttribute('data-theme-pick'); paint(); };
     });
+    $('#themeSave', box).onclick = function () {
+      var btn = this;
+      busy(btn, true, 'Menyimpan…');
+      api('api/settings.php', { method: 'POST', body: { action: 'save_theme', theme: picked } }).then(function (d) {
+        var now = new Date(), hhmm = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+        applyTheme(d.theme); renderTheme(d.theme, hhmm);
+        toast('Tema "' + themeName(d.theme) + '" disimpan & diterapkan.', 'ok');
+      }).catch(function (e) { busy(btn, false); toast(e.message, 'err'); });
+    };
+    paint(savedNow);
   }
 
   /* ------------------- Backup, Restore & Clear Transaksi ------------------- */

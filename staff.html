@@ -14,10 +14,11 @@
   <link rel="icon" href="assets/icons/favicon.ico?v=2" sizes="any">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png?v=2">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=1.2.7">
-  <script>/* tema tampilan: diterapkan sebelum halaman digambar (pilihan admin, disimpan di perangkat) */
+  <link rel="stylesheet" href="assets/css/app.css?v=1.2.8">
+  <script>/* tema tampilan: pakai yang tersimpan di perangkat dulu (cadangan saat offline), lalu api/theme.php memastikan sesuai pilihan admin */
     (function () { try { var t = localStorage.getItem('gahc_theme'); if (t === 'glass' || t === 'modern') { document.documentElement.setAttribute('data-theme', t); document.querySelector('meta[name=theme-color]').setAttribute('content', t === 'modern' ? '#ffffff' : '#0c1f4a'); } } catch (e) { } })();
   </script>
+  <script src="api/theme.php"></script>
 </head>
 <body>
   <noscript><div style="padding:24px;text-align:center">Aktifkan JavaScript untuk membuka dashboard.</div></noscript>
@@ -27,7 +28,7 @@
   <div id="modalRoot"></div>
   <div class="toast-wrap" id="toastRoot" aria-live="polite"></div>
   <div id="printArea"></div>
-  <script src="assets/js/bleprinter.js?v=1.2.7" defer></script>
-  <script src="assets/js/staff.js?v=1.2.7" defer></script>
+  <script src="assets/js/bleprinter.js?v=1.2.8" defer></script>
+  <script src="assets/js/staff.js?v=1.2.8" defer></script>
 </body>
 </html>

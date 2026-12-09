@@ -68,7 +68,7 @@ Kode QR untuk keempat outlet dibuat dan dicetak dari menu **QR Code** di dashboa
 - Bila printer tidak muncul di daftar atau tidak mencetak: pastikan printer mendukung **BLE** (bukan hanya Bluetooth klasik/SPP), tidak sedang tersambung ke HP/aplikasi lain, lalu matikan-nyalakan printer.
 
 ### Tema tampilan (tab 🛠️ Pengaturan, Admin saja)
-Pilih **Klasik** (navy & emas, bawaan), **Liquid Glass** (latar biru tua dengan panel kaca bening berkilau & aksen emas), atau **Clean & Modern** (putih bersih, garis tipis, huruf tanpa serif). Tema berlaku untuk halaman tamu dan dashboard staff. Perangkat lain ikut berganti saat halaman dibuka atau dimuat ulang. Kartu QR dan struk cetak tetap memakai gaya klasik.
+Pilih **Klasik** (navy & emas, bawaan), **Liquid Glass** (latar biru tua dengan panel kaca bening berkilau & aksen emas), atau **Clean & Modern** (putih bersih, garis tipis, huruf tanpa serif). Klik tema lalu tekan **💾 Simpan Tema**; status **✔ Tersimpan** menandakan tema sudah aktif. Tema berlaku untuk halaman tamu dan dashboard staff (termasuk HP tamu yang baru pertama kali membuka). Perangkat yang sedang terbuka ikut berganti saat halaman dimuat ulang. Kartu QR dan struk cetak tetap memakai gaya klasik.
 
 ### Laporan (tab 📊 Laporan)
 - Pilih **Periode**: Hari ini, Kemarin, 7/30 hari terakhir, Bulan ini, Bulan lalu, Tahun ini, atau **Pilih tanggal…** (dari–sampai, maksimal 366 hari). Bisa difilter per outlet dan tipe pesanan.
