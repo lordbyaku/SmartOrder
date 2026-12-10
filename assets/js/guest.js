@@ -426,8 +426,20 @@
         '<div id="menuList"></div>' +
       '</main>';
     $('#searchInput').addEventListener('input', function (e) { state.search = e.target.value; renderMenuList(); });
+    watchHeaderHeight();
     renderMenuList();
     renderCartBar();
+  }
+
+  /** Toolbar pencarian menempel tepat di bawah header (tinggi header berubah: chip tamu, tab, lebar layar). */
+  var headerRO = null;
+  function watchHeaderHeight() {
+    var h = $('.app-header');
+    if (!h) return;
+    var set = function () { document.documentElement.style.setProperty('--hdr-h', h.offsetHeight + 'px'); };
+    set();
+    if (headerRO) headerRO.disconnect();
+    if (window.ResizeObserver) { headerRO = new ResizeObserver(set); headerRO.observe(h); }
   }
 
   function qtyInCart(id) {

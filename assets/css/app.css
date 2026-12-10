@@ -226,7 +226,7 @@ button.guest-chip:hover { background: rgba(255, 255, 255, .15); }
 }
 .type-choice button .ico { font-size: 34px; }
 .type-choice button:hover, .type-choice button:focus-visible { border-color: var(--gold); }
-.menu-toolbar { position: sticky; top: 58px; z-index: 30; background: var(--cream); padding: 12px 0 4px; }
+.menu-toolbar { position: sticky; top: var(--hdr-h, 58px); z-index: 30; background: var(--cream); padding: 12px 0 4px; }
 .search { position: relative; }
 .search input { padding-left: 38px; }
 .search .ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
