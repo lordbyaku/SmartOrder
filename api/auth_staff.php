@@ -68,7 +68,7 @@ if ($action === 'login') {
         json_error("Terlalu banyak percobaan login. Coba lagi dalam {$wait} menit.", 429);
     }
 
-    $stmt = $pdo->prepare('SELECT id, username, password_hash, full_name, role, assigned_outlet FROM staff_users WHERE username = ?');
+    $stmt = $pdo->prepare('SELECT id, username, password_hash, full_name, role, assigned_outlet, session_version FROM staff_users WHERE username = ?');
     $stmt->execute([$username]);
     $user = $stmt->fetch();
 
@@ -91,6 +91,8 @@ if ($action === 'login') {
     session_regenerate_id(true);
     $_SESSION['staff'] = public_user($user);
     $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    $_SESSION['sv'] = (int) $user['session_version'];
+    $_SESSION['checked_at'] = time();
     $_SESSION['login_at'] = time();
     json_ok(['logged_in' => true, 'user' => $_SESSION['staff'], 'csrf' => $_SESSION['csrf'], 'outlets' => OUTLETS, 'theme' => app_theme(db())], 'Login berhasil.');
 }
@@ -122,9 +124,13 @@ if ($action === 'change_password') {
     if (!$hash || !password_verify($old, (string) $hash)) {
         json_error('Password lama salah.', 422);
     }
-    $pdo->prepare('UPDATE staff_users SET password_hash = ? WHERE id = ?')
+    // Naikkan versi sesi: perangkat lain yang login dengan akun ini otomatis keluar; perangkat ini tetap login.
+    $pdo->prepare('UPDATE staff_users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?')
         ->execute([password_hash($new, PASSWORD_DEFAULT), $staff['id']]);
-    json_ok(null, 'Password berhasil diubah.');
+    start_staff_session();
+    $_SESSION['sv'] = (int) $pdo->query('SELECT session_version FROM staff_users WHERE id = ' . (int) $staff['id'])->fetchColumn();
+    session_write_close();
+    json_ok(null, 'Password berhasil diubah. Perangkat lain yang memakai akun ini akan diminta login ulang.');
 }
 
 json_error('Aksi tidak dikenal.', 400);

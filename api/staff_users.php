@@ -3,6 +3,7 @@
  * /api/staff_users.php  (admin) — kelola akun kasir/waiter/admin
  *  GET
  *  POST   {id?, username, full_name, role, assigned_outlet, password?}
+ *  POST   {action:'force_logout', id}  → keluarkan akun dari semua perangkat
  *  DELETE {id}
  */
 declare(strict_types=1);
@@ -28,6 +29,16 @@ if ($method === 'GET') {
 }
 
 $in = read_json();
+
+if ($method === 'POST' && ($in['action'] ?? '') === 'force_logout') {
+    $id = (int) ($in['id'] ?? 0);
+    $st = $pdo->prepare('UPDATE staff_users SET session_version = session_version + 1 WHERE id = ?');
+    $st->execute([$id]);
+    if ($st->rowCount() === 0) {
+        json_error('Akun tidak ditemukan.', 404);
+    }
+    json_ok(['users' => list_users($pdo)], 'Akun dikeluarkan dari semua perangkat (berlaku ≤ 1 menit).');
+}
 
 if ($method === 'POST') {
     $id = (int) ($in['id'] ?? 0);
@@ -61,7 +72,9 @@ if ($method === 'POST') {
         if ($id === (int) $me['id'] && $role !== 'admin') {
             json_error('Anda tidak dapat menurunkan role akun Anda sendiri.', 422);
         }
-        $sql = 'UPDATE staff_users SET username = ?, full_name = ?, role = ?, assigned_outlet = ?' . ($password !== '' ? ', password_hash = ?' : '') . ' WHERE id = ?';
+        // Password diganti admin → sesi lama akun tsb di semua perangkat berakhir.
+        $sql = 'UPDATE staff_users SET username = ?, full_name = ?, role = ?, assigned_outlet = ?'
+            . ($password !== '' ? ', password_hash = ?, session_version = session_version + 1' : '') . ' WHERE id = ?';
         $params = [$username, $fullName, $role, $outlet];
         if ($password !== '') {
             $params[] = password_hash($password, PASSWORD_DEFAULT);

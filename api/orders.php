@@ -357,6 +357,13 @@ if ($method === 'POST') {
         json_ok(['order' => $existing, 'duplicate' => true], 'Pesanan sudah diterima sebelumnya.');
     }
 
+    // Anti-spam: maks 3 pesanan per 1 menit per perangkat DAN per nomor HP (tidak per IP — Wi-Fi hotel dipakai bersama).
+    // Dicek setelah idempotency: kirim ulang pesanan yang sama (jaringan putus) tidak dihitung.
+    $dev = guest_device_id();
+    if (($dev !== '' && !rate_limit_hit($pdo, 'order_dev:' . $dev, 3, 60)) || !rate_limit_hit($pdo, 'order_phone:' . $phone, 3, 60)) {
+        json_error('Maksimal 3 pesanan per menit. Mohon tunggu sebentar lalu kirim lagi.', 429, ['code' => 'RATE_LIMIT']);
+    }
+
     // Anti-spam: maksimal 6 pesanan baru (belum diproses) per nomor HP dalam 10 menit.
     $spam = $pdo->prepare("SELECT COUNT(*) FROM orders WHERE guest_phone = ? AND status = 'NEW' AND created_at >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)");
     $spam->execute([$phone]);

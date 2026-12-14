@@ -72,6 +72,10 @@ function n($v): float
 /* ============================ Laporan Tamu ============================ */
 $action = (string) ($_GET['action'] ?? '');
 if ($action === 'guests' || $action === 'guests_export') {
+    // Berisi nomor HP seluruh tamu (data pribadi) → hanya Admin & FB SPV/Manager.
+    if (!staff_can_manage_menu($staff)) {
+        json_error('Laporan Tamu khusus Admin / FB SPV-Manager.', 403);
+    }
     require __DIR__ . '/report_guests.inc.php';
     exit;
 }

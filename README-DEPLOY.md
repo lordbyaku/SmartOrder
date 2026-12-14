@@ -25,7 +25,7 @@ Pastikan file tersembunyi `.htaccess` ikut ter-upload, baik di root maupun di `c
 Permission folder: `755`, file: `644` (standar cPanel).
 
 ## 5. Jalankan installer
-Buka `https://order.grandartoshotel.com/setup.php`, lalu isi:
+Upload `setup.php` lewat File Manager (deploy otomatis tidak menyertakannya), lalu buka `https://order.grandartoshotel.com/setup.php` dan isi:
 - DB Host `localhost`, nama DB, user, dan password dari langkah 3.
 - Akun Admin pertama.
 - URL Aplikasi: `https://order.grandartoshotel.com`.
@@ -69,6 +69,14 @@ Kode QR untuk keempat outlet dibuat dan dicetak dari menu **QR Code** di dashboa
 
 ### Tema tampilan (tab 🛠️ Pengaturan, Admin saja)
 Pilih **Klasik** (navy & emas, bawaan), **Liquid Glass** (latar biru tua dengan panel kaca bening berkilau & aksen emas), atau **Clean & Modern** (putih bersih, garis tipis, huruf tanpa serif). Klik tema lalu tekan **💾 Simpan Tema**; status **✔ Tersimpan** menandakan tema sudah aktif. Tema berlaku untuk halaman tamu dan dashboard staff (termasuk HP tamu yang baru pertama kali membuka). Perangkat yang sedang terbuka ikut berganti saat halaman dimuat ulang. Kartu QR dan struk cetak tetap memakai gaya klasik.
+
+### Keamanan & batas pesanan (v1.9)
+- **Batas pesanan tamu:** maksimal **3 pesanan per 1 menit** per HP/perangkat dan per nomor HP. Batas ini **tidak** dihitung per IP, jadi tamu yang memakai Wi-Fi hotel bersama tetap bisa memesan. Kirim ulang pesanan yang sama (misalnya karena jaringan putus) tidak ikut dihitung. Daftar/masuk tamu dibatasi 10 kali per 10 menit per perangkat.
+  - Website tidak bisa membaca MAC address HP, jadi setiap HP diberi **ID perangkat acak** yang tersimpan di browser.
+- **Keluarkan perangkat:** saat password akun diganti (oleh admin atau pemilik akun), semua HP lain yang memakai akun itu otomatis keluar dalam ±1 menit. Admin juga bisa menekan **Keluarkan** di tab 👥 Akun, misalnya bila HP kasir hilang.
+- **Laporan Tamu** (berisi nomor HP semua tamu) hanya bisa dibuka Admin dan FB SPV/Manager.
+- **Hapus Data Transaksi / Restore:** HP kasir yang sedang terbuka tetap membunyikan alarm dan auto print untuk pesanan baru, tanpa perlu dimuat ulang.
+- **Deploy otomatis** kini mengecek sintaks PHP & JavaScript sebelum upload, mengganti nomor versi file CSS/JS secara otomatis (setiap update pasti termuat di semua HP), dan tidak lagi meng-upload `setup.php` (file lama di server ikut dihapus). Untuk instalasi baru, upload `setup.php` secara manual lewat File Manager.
 
 ### Laporan (tab 📊 Laporan)
 - Pilih **Periode**: Hari ini, Kemarin, 7/30 hari terakhir, Bulan ini, Bulan lalu, Tahun ini, atau **Pilih tanggal…** (dari–sampai, maksimal 366 hari). Bisa difilter per outlet dan tipe pesanan.

@@ -183,9 +183,21 @@
   function menuById(id) { return state.menus.filter(function (m) { return m.id === id; })[0] || null; }
 
   /* ------------------------------ API ------------------------------- */
+  /** ID acak per HP/browser (pengganti MAC address yang tidak bisa dibaca website) untuk batas pesanan per perangkat. */
+  function deviceId() {
+    var k = 'gahc_device_id', v = '';
+    try { v = localStorage.getItem(k) || ''; } catch (e) { /* */ }
+    if (!/^[A-Za-z0-9\-]{16,64}$/.test(v)) {
+      var a = new Uint8Array(16);
+      (window.crypto || window.msCrypto).getRandomValues(a);
+      v = 'd-' + Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+      try { localStorage.setItem(k, v); } catch (e) { /* */ }
+    }
+    return v;
+  }
   function api(url, opts) {
     opts = opts || {};
-    var init = { method: opts.method || 'GET', headers: { 'Accept': 'application/json' }, credentials: 'same-origin', cache: 'no-store' };
+    var init = { method: opts.method || 'GET', headers: { 'Accept': 'application/json', 'X-Device-Id': deviceId() }, credentials: 'same-origin', cache: 'no-store' };
     if (opts.headers) Object.keys(opts.headers).forEach(function (k) { init.headers[k] = opts.headers[k]; });
     if (opts.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';

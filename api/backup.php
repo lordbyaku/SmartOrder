@@ -78,19 +78,13 @@ function make_backup(PDO $pdo, array $staff, string $kind, string $note = ''): s
 {
     ensure_schema($pdo);
     $dir = backup_dir();
-    $data = [
+    // Data ditulis bertahap ke file sementara (baris demi baris), bukan dikumpulkan di memori:
+    // backup tetap jalan walau jumlah pesanan sudah puluhan/ratusan ribu.
+    $tmpJson = $dir . '/.tmp_' . bin2hex(random_bytes(6)) . '.json';
+    write_backup_json($pdo, $tmpJson, [
         'format' => BACKUP_FORMAT, 'format_version' => 1, 'app_version' => GAHC_VERSION,
         'created_at' => date('Y-m-d H:i:s'), 'created_by' => $staff['username'], 'kind' => $kind, 'note' => $note,
-        'tables' => [],
-    ];
-    foreach (existing_tables($pdo) as $t) {
-        $rows = $pdo->query('SELECT * FROM `' . $t . '`')->fetchAll(PDO::FETCH_ASSOC);
-        $data['tables'][$t] = ['columns' => table_columns($pdo, $t), 'rows' => array_map('array_values', $rows)];
-    }
-    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-    if ($json === false) {
-        json_error('Gagal menyusun data backup.', 500);
-    }
+    ]);
     $slug = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($note)), '-');
     $base = 'backup_' . date('Ymd_His') . '_' . $kind . ($slug !== '' ? '_' . trim(substr($slug, 0, 40), '-') : '') . '_' . bin2hex(random_bytes(5));
     $root = realpath(__DIR__ . '/..');
@@ -101,7 +95,7 @@ function make_backup(PDO $pdo, array $staff, string $kind, string $note = ''): s
         if ($zip->open($dir . '/' . $file, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
             json_error('Gagal membuat file ZIP backup.', 500);
         }
-        $zip->addFromString('backup.json', $json);
+        $zip->addFile($tmpJson, 'backup.json');
         foreach (UPLOAD_DIRS as $d) {
             foreach ((array) glob($root . '/' . $d . '/*') as $f) {
                 if (is_file($f) && preg_match(UPLOAD_FILE_RE, basename($f))) {
@@ -110,18 +104,63 @@ function make_backup(PDO $pdo, array $staff, string $kind, string $note = ''): s
                 }
             }
         }
-        if (!$zip->close()) {
+        $closed = $zip->close();
+        @unlink($tmpJson);
+        if (!$closed) {
             json_error('Gagal menyimpan file ZIP backup (ruang disk penuh?).', 500);
         }
     } else {
         $file = $base . '.json';
-        if (@file_put_contents($dir . '/' . $file, $json) === false) {
+        if (!@rename($tmpJson, $dir . '/' . $file)) {
+            @unlink($tmpJson);
             json_error('Gagal menyimpan file backup (ruang disk penuh?).', 500);
         }
     }
     @chmod($dir . '/' . $file, 0600);
     prune_auto_backups($dir);
     return $file;
+}
+
+/** Tulis backup.json secara streaming: format sama persis dengan versi lama (header + tables{columns, rows}). */
+function write_backup_json(PDO $pdo, string $path, array $header): void
+{
+    $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
+    $fh = @fopen($path, 'wb');
+    if (!$fh) {
+        json_error('Gagal membuat file backup sementara (periksa permission folder config).', 500);
+    }
+    $ok = true;
+    $head = json_encode($header + ['tables' => new stdClass()], $flags);
+    $ok = $ok && fwrite($fh, substr($head, 0, -3) . '{') !== false; // buang '{}}' → buka objek tables
+    $first = true;
+    foreach (existing_tables($pdo) as $t) {
+        $cols = table_columns($pdo, $t);
+        $ok = $ok && fwrite($fh, ($first ? '' : ',') . json_encode($t) . ':{"columns":' . json_encode($cols, $flags) . ',"rows":[') !== false;
+        $first = false;
+        // Kursor tanpa buffer: baris dibaca satu per satu dari MySQL.
+        $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+        try {
+            $st = $pdo->query('SELECT * FROM `' . $t . '`');
+            $n = 0;
+            while (($row = $st->fetch(PDO::FETCH_NUM)) !== false) {
+                $line = json_encode($row, $flags);
+                if ($line === false) {
+                    $line = '[]';
+                }
+                $ok = $ok && fwrite($fh, ($n++ ? ',' : '') . $line) !== false;
+            }
+            $st->closeCursor();
+        } finally {
+            $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
+        }
+        $ok = $ok && fwrite($fh, ']}') !== false;
+    }
+    $ok = $ok && fwrite($fh, '}}') !== false;
+    $ok = fclose($fh) && $ok;
+    if (!$ok) {
+        @unlink($path);
+        json_error('Gagal menulis file backup (ruang disk penuh?).', 500);
+    }
 }
 
 function prune_auto_backups(string $dir): void

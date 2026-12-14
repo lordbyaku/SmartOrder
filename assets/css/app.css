@@ -88,7 +88,11 @@ a { color: var(--navy-3); }
   border-bottom: 3px solid transparent; white-space: nowrap;
 }
 .tab.active { color: #fff; border-bottom-color: var(--gold); }
-.tab .count { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px; background: var(--red); color: #fff; font-size: 11px; line-height: 18px; }
+.tab .count { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px; background: var(--red); color: #fff; font-size: 12px; line-height: 18px; }
+/* Tanda tab masih bisa digeser (HP) */
+.tabs.more-right { -webkit-mask-image: linear-gradient(to right, #000 82%, transparent); mask-image: linear-gradient(to right, #000 82%, transparent); }
+.tabs.more-left { -webkit-mask-image: linear-gradient(to left, #000 82%, transparent); mask-image: linear-gradient(to left, #000 82%, transparent); }
+.tabs.more-left.more-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 14%, #000 84%, transparent); mask-image: linear-gradient(to right, transparent, #000 14%, #000 84%, transparent); }
 .subbar { background: var(--navy-2); }
 
 /* ---------- Buttons ---------- */
@@ -273,6 +277,19 @@ button.guest-chip:hover { background: rgba(255, 255, 255, .15); }
 .login-card { width: 100%; max-width: 400px; }
 .login-card .logo { width: 64px; height: 64px; border-radius: 16px; margin: 0 auto 10px; }
 .staff-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+/* HP: header ringkas — tombol jadi ikon saja (target sentuh 40px), satu baris; KPI dipadatkan */
+@media (max-width: 640px) {
+  .staff-actions { flex-wrap: nowrap; gap: 4px; }
+  .staff-actions .lbl { display: none; }
+  .staff-actions .btn { min-width: 40px; min-height: 40px; padding: 6px 8px; justify-content: center; font-size: 16px; }
+  .app-header .bar { gap: 8px; }
+  .kpi-row { gap: 8px; }
+  .kpi-row .kpi { padding: 9px 11px; }
+  .kpi-row .kpi .l { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi-row .kpi .v { font-size: 22px; }
+  .kpi-row .kpi .v[style] { font-size: 17px !important; }
+  .kpi-row .kpi .tiny { display: none; }
+}
 .kpi { padding: 14px; border-radius: var(--radius); background: #fff; box-shadow: var(--shadow); border-left: 5px solid var(--line); }
 .kpi .v { font-size: 26px; font-weight: 800; color: var(--navy); line-height: 1.15; margin-top: 2px; }
 .kpi .l { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }

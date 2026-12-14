@@ -139,6 +139,9 @@
     return (withAll ? '<option value="ALL"' + (selected === 'ALL' ? ' selected' : '') + '>' + esc(allLabel || 'Semua Outlet (4)') + '</option>' : '') +
       OUTLETS.map(function (o) { return '<option value="' + esc(o) + '"' + (selected === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('');
   }
+  /** Ikon + teks; teks disembunyikan di layar HP (CSS .staff-actions .lbl) supaya header ringkas. */
+  function iconLbl(icon, text) { return icon + '<span class="lbl"> ' + esc(text) + '</span>'; }
+  function todayLocal() { var t = new Date(); return t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2); }
   function isAdmin() { return state.user && state.user.role === 'admin'; }
   function canMenu() { return state.user && (state.user.role === 'admin' || state.user.role === 'manager'); }
   var ROLE_LABEL = { admin: 'Admin', manager: 'FB SPV/Manager', cashier: 'Kasir' };
@@ -174,7 +177,8 @@
     var b = $('#soundBtn');
     if (!b) return;
     b.classList.toggle('sound-off', !state.soundOn);
-    b.textContent = state.soundOn ? '🔊 Suara ON' : '🔇 Ketuk utk Suara';
+    b.innerHTML = state.soundOn ? iconLbl('🔊', 'Suara ON') : iconLbl('🔇', 'Ketuk utk Suara');
+    b.setAttribute('aria-label', state.soundOn ? 'Suara alarm aktif' : 'Ketuk untuk menyalakan suara alarm');
   }
   document.addEventListener('pointerdown', unlockAudio, { passive: true });
   document.addEventListener('keydown', unlockAudio);
@@ -265,10 +269,10 @@
             (u.assigned_outlet !== 'ALL' ? ' · ' + esc(u.assigned_outlet) : '') + '</div></div></div>' +
           '<div class="spacer"></div>' +
           '<div class="staff-actions">' +
-            '<button class="btn light sm" id="installBtn" hidden>📲 Install App di HP</button>' +
-            '<button class="btn light sm" id="pushBtn">🔔 Notifikasi HP: OFF</button>' +
+            '<button class="btn light sm" id="installBtn" hidden aria-label="Install App di HP">📲<span class="lbl"> Install App di HP</span></button>' +
+            '<button class="btn light sm" id="pushBtn">' + iconLbl('🔔', 'Notifikasi HP: OFF') + '</button>' +
             '<button class="btn light sm" id="soundBtn"></button>' +
-            '<button class="btn light sm" id="printerBtn" aria-label="Pengaturan printer Bluetooth"><span class="printer-dot" id="printerDot"></span>🖨 Printer</button>' +
+            '<button class="btn light sm" id="printerBtn" aria-label="Pengaturan printer Bluetooth"><span class="printer-dot" id="printerDot"></span>🖨<span class="lbl"> Printer</span></button>' +
             '<button class="btn light sm" id="logoutBtn" title="Keluar" aria-label="Keluar">⎋</button>' +
           '</div>' +
         '</div>' +
@@ -281,6 +285,14 @@
       '<main class="container" id="view" style="padding-bottom:40px"></main>';
 
     $$('.tab[data-tab]').forEach(function (b) { b.addEventListener('click', function () { switchTab(b.getAttribute('data-tab')); }); });
+    var nav = $('.tabs');
+    var tabHint = function () {
+      nav.classList.toggle('more-right', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4);
+      nav.classList.toggle('more-left', nav.scrollLeft > 4);
+    };
+    nav.addEventListener('scroll', tabHint, { passive: true });
+    window.addEventListener('resize', tabHint);
+    setTimeout(tabHint, 0);
     $('#logoutBtn').onclick = function () { confirmBox('Keluar', 'Keluar dari dashboard?', 'Keluar', 'red').then(function (ok) { if (ok) logout(); }); };
     $('#soundBtn').onclick = function () { unlockAudio(); chime(); };
     $('#pushBtn').onclick = togglePush;
@@ -300,6 +312,7 @@
       var on = b.getAttribute('data-tab') === id;
       b.classList.toggle('active', on);
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      if (on && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     var v = $('#view');
     v.innerHTML = '';
@@ -316,14 +329,14 @@
       return '<button class="chip' + (d.outlet === o ? ' active' : '') + '" data-outlet="' + esc(o) + '">' + esc(o === 'ALL' ? 'Semua Outlet (4)' : o) + '</button>';
     }).join('');
     v.innerHTML =
-      '<div class="grid grid-4" style="margin-top:16px" id="kpis"></div>' +
+      '<div class="grid grid-4 kpi-row" style="margin-top:16px" id="kpis"></div>' +
       '<div class="filters">' +
         '<div class="chips" style="flex:1 1 100%">' + chips + '</div>' +
-        '<select class="input sm" id="fStatus">' +
+        '<select class="input sm" id="fStatus" aria-label="Filter status pesanan">' +
           [['ACTIVE', 'Aktif (Baru + Diproses)'], ['ALL', 'Semua Status'], ['NEW', 'Perlu Accept'], ['VHP_INPUTTED', 'Diproses VHP'], ['COMPLETED', 'Selesai'], ['CANCELLED', 'Dibatalkan']]
             .map(function (s) { return '<option value="' + s[0] + '"' + (d.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') +
         '</select>' +
-        '<input class="input sm" type="date" id="fDate" value="' + esc(d.date) + '" title="Tanggal (kosong = hari ini)">' +
+        '<input class="input sm" type="date" id="fDate" value="' + esc(d.date || todayLocal()) + '" max="' + todayLocal() + '" title="Tanggal pesanan" aria-label="Tanggal pesanan">' +
         '<span class="spacer"></span><span class="small muted" id="pollInfo"></span>' +
       '</div>' +
       '<div id="orders"></div>';
@@ -331,7 +344,12 @@
       c.onclick = function () { d.outlet = c.getAttribute('data-outlet'); lsSet('gahc_dash_outlet', d.outlet); $$('[data-outlet]', v).forEach(function (x) { x.classList.toggle('active', x === c); }); poll(true); };
     });
     $('#fStatus').onchange = function (e) { d.status = e.target.value; poll(true); };
-    $('#fDate').onchange = function (e) { d.date = e.target.value; poll(true); };
+    $('#fDate').onchange = function (e) {
+      // tanggal hari ini / dikosongkan = mode "hari ini" (ikut berganti otomatis lewat tengah malam)
+      d.date = e.target.value && e.target.value !== todayLocal() ? e.target.value : '';
+      if (!e.target.value) e.target.value = todayLocal();
+      poll(true);
+    };
     renderDashboard();
     poll(true);
   }
@@ -371,7 +389,7 @@
   function orderCardHTML(o) {
     var where = o.order_type === 'Room Service' ? '🛏️ Kamar <b>' + esc(o.room_number || '-') + '</b>' : (o.order_type === 'Dine In' ? '🍽️ Dine In' : '🛍️ Take Away');
     var actions = '';
-    if (o.status === 'NEW') actions = '<button class="btn red sm" data-act="accept" data-id="' + o.id + '">✔ Accept & Post to VHP</button><button class="btn ghost sm" data-act="cancel" data-id="' + o.id + '">Batalkan</button>';
+    if (o.status === 'NEW') actions = '<button class="btn gold sm" data-act="accept" data-id="' + o.id + '">✔ Accept & Post to VHP</button><button class="btn ghost sm" data-act="cancel" data-id="' + o.id + '">Batalkan</button>';
     else if (o.status === 'VHP_INPUTTED') actions = '<button class="btn green sm" data-act="complete" data-id="' + o.id + '">🚀 Selesai / Antar</button><button class="btn ghost sm" data-act="cancel" data-id="' + o.id + '">Batalkan</button>';
     var aliases = o.guest_aliases && o.guest_aliases.length ? '<div class="tiny muted">Nama lain: ' + esc(o.guest_aliases.join(', ')) + '</div>' : '';
     return '<div class="ocard s-' + esc(o.status) + '" id="o-' + o.id + '">' +
@@ -434,7 +452,7 @@
         '<label class="field"><span>Nama Waiter / Kasir</span><input class="input" id="vStaff" maxlength="80" value="' + esc(lastName) + '"></label>' +
         '<label class="field"><span>Catatan (opsional, hanya terlihat staff)</span><textarea class="input" id="vNote" maxlength="255" rows="2" placeholder="mis. minta es dipisah, sudah konfirmasi ke tamu, estimasi 20 menit"></textarea></label>' +
       '</div>' +
-      '<div class="modal-foot"><button class="btn ghost" data-close>Batal</button><button class="btn red" id="vOk">✔ Konfirmasi Diproses VHP</button></div>');
+      '<div class="modal-foot"><button class="btn ghost" data-close>Batal</button><button class="btn gold" id="vOk">✔ Konfirmasi Diproses VHP</button></div>');
     $('#vOk', w).onclick = function () {
       var btn = this; busy(btn, true);
       var staffName = $('#vStaff', w).value.trim();
@@ -522,7 +540,7 @@
     var html = '<div class="modal-head"><h3>🔔 Pesanan Baru — ' + esc(o.outlet_name) + '</h3></div>' +
       '<div class="modal-body" style="padding:0">' + orderCardHTML(o).replace(/<div class="actions">[\s\S]*<\/div><\/div>$/, '</div>') + '</div>' +
       (more > 0 ? '<div class="center small bold" style="padding:8px;color:var(--red)">+ ' + more + ' pesanan baru lainnya</div>' : '') +
-      '<div class="modal-foot"><button class="btn ghost" id="aLater">Lihat Nanti</button><button class="btn red" id="aAccept">✔ Accept & Post to VHP</button></div>';
+      '<div class="modal-foot"><button class="btn ghost" id="aLater">Lihat Nanti</button><button class="btn gold" id="aAccept">✔ Accept & Post to VHP</button></div>';
     if (alertModal) closeModal(alertModal);
     alertModal = modal(html, { locked: true, cls: 'alert-modal', sheet: false, focus: false });
     $('#aLater', alertModal).onclick = function () { state.alertQueue.shift(); showAlertModal(); };
@@ -551,8 +569,17 @@
       if (seq !== state.pollSeq) return; // sudah ada permintaan lebih baru (filter diganti) → abaikan
       state.polling = false;
       state.online = true;
+      var prevTime = d.serverTime;
       d.orders = r.orders; d.kpi = r.kpi; d.serverTime = r.server_time;
-      if (!d.initialized) {
+      if (d.initialized && r.max_id < d.lastId) {
+        // Nomor pesanan di server mundur (Hapus Data Transaksi / restore backup lama): nomor id dipakai ulang,
+        // jadi penanda lama di-reset. Pesanan NEW yang masuk sejak polling terakhir tetap dibunyikan & dicetak.
+        d.lastId = r.max_id; state.alertedIds = {};
+        if (window.GahcPrinter && GahcPrinter.resetDone) GahcPrinter.resetDone();
+        var fresh = r.orders.filter(function (o) { return o.status === 'NEW' && prevTime && o.created_at >= prevTime; });
+        r.orders.forEach(function (o) { if (o.status === 'NEW' && fresh.indexOf(o) === -1) state.alertedIds[o.id] = true; });
+        if (fresh.length) { enqueueAlerts(fresh); autoPrintOrders(fresh); }
+      } else if (!d.initialized) {
         // pemuatan pertama: pesanan NEW yang sudah ada tidak memicu alarm (tetap tampil berkedip di daftar)
         r.orders.forEach(function (o) { if (o.status === 'NEW') state.alertedIds[o.id] = true; });
         d.initialized = true;
@@ -711,10 +738,10 @@
   function viewReport(v) {
     var r = state.report, lock = lockedOutlet();
     if (!r.preset) r.preset = 'today';
-    if (!r.view) r.view = 'summary';
+    if (!r.view || (r.view === 'guests' && !canMenu())) r.view = 'summary';
     if (!r.type) r.type = 'ALL';
     v.innerHTML = '<div class="row wrap" style="margin-top:16px"><h2 class="section-title spacer" style="margin:0">Laporan</h2>' +
-        '<div class="seg" id="rView"><button data-v="summary">📊 Rekap</button><button data-v="tx">🧾 Transaksi</button><button data-v="guests">👤 Tamu</button></div></div>' +
+        '<div class="seg" id="rView"><button data-v="summary">📊 Rekap</button><button data-v="tx">🧾 Transaksi</button>' + (canMenu() ? '<button data-v="guests">👤 Tamu</button>' : '') + '</div></div>' +
       '<div class="card" style="margin-top:12px"><div class="grid grid-4">' +
         '<label class="field"><span>Periode</span><select class="input sm" id="rPreset">' +
           REPORT_PRESETS.map(function (p) { return '<option value="' + p[0] + '"' + (r.preset === p[0] ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('') + '</select></label>' +
@@ -1977,8 +2004,20 @@
       state.users.map(function (u) {
         return '<tr><td class="bold">' + esc(u.username) + '</td><td>' + esc(u.full_name) + '</td><td>' + '<span class="badge ' + ({ admin: 'gold', manager: 'green' }[u.role] || 'grey') + '">' + esc(roleLabel(u.role)) + '</span>' + '</td>' +
           '<td class="small">' + esc(u.assigned_outlet === 'ALL' ? 'Semua Outlet' : u.assigned_outlet) + '</td><td class="small">' + u.devices + ' perangkat</td>' +
-          '<td class="nowrap"><button class="btn ghost xs" data-ue="' + u.id + '">Edit</button> ' + (u.id !== state.user.id ? '<button class="btn ghost xs" style="color:var(--red)" data-ud="' + u.id + '">Hapus</button>' : '') + '</td></tr>';
+          '<td class="nowrap"><button class="btn ghost xs" data-ue="' + u.id + '">Edit</button> ' +
+            (u.id !== state.user.id ? '<button class="btn ghost xs" data-uo="' + u.id + '" title="Keluarkan akun ini dari semua HP/perangkat">Keluarkan</button> ' : '') + (u.id !== state.user.id ? '<button class="btn ghost xs" style="color:var(--red)" data-ud="' + u.id + '">Hapus</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table>';
+    $$('[data-uo]', t).forEach(function (b) {
+      b.onclick = function () {
+        var u = state.users.filter(function (x) { return x.id === Number(b.getAttribute('data-uo')); })[0];
+        confirmBox('Keluarkan dari Semua Perangkat', 'Akun "' + u.username + '" akan otomatis keluar dari semua HP/perangkat dalam ±1 menit dan harus login ulang. Lanjutkan?', 'Keluarkan').then(function (ok) {
+          if (!ok) return;
+          api('api/staff_users.php', { method: 'POST', body: { action: 'force_logout', id: u.id } })
+            .then(function (d) { state.users = d.users; renderUsers(); toast('Akun ' + u.username + ' dikeluarkan dari semua perangkat.', 'ok'); })
+            .catch(function (e) { toast(e.message, 'err'); });
+        });
+      };
+    });
     $$('[data-ue]', t).forEach(function (b) { b.onclick = function () { userForm(state.users.filter(function (u) { return u.id === Number(b.getAttribute('data-ue')); })[0]); }; });
     $$('[data-ud]', t).forEach(function (b) {
       b.onclick = function () {
@@ -2107,7 +2146,7 @@
   function setPushBtn(on) {
     state.pushOn = on;
     var b = $('#pushBtn');
-    if (b) { b.textContent = '🔔 Notifikasi HP: ' + (on ? 'ON' : 'OFF'); b.classList.toggle('gold', on); b.classList.toggle('light', !on); }
+    if (b) { b.innerHTML = iconLbl(on ? '🔔' : '🔕', 'Notifikasi HP: ' + (on ? 'ON' : 'OFF')); b.setAttribute('aria-label', 'Notifikasi HP ' + (on ? 'aktif' : 'mati')); b.classList.toggle('gold', on); b.classList.toggle('light', !on); }
   }
   function refreshPushState() {
     if (!pushSupported()) { setPushBtn(false); return; }

@@ -35,6 +35,12 @@ if ($mode === 'register' && mb_strlen($name, 'UTF-8') < 2) {
 }
 
 $pdo = db();
+// Anti spam / tebak nomor HP: maks 10 daftar/masuk per perangkat per 10 menit.
+// Sengaja TIDAK per IP: tamu yang memakai Wi-Fi hotel berbagi IP yang sama.
+$dev = guest_device_id();
+if ($dev !== '' && !rate_limit_hit($pdo, 'guest_auth:' . $dev, 10, 600)) {
+    json_error('Terlalu banyak percobaan dari perangkat ini. Coba lagi beberapa menit lagi.', 429, ['code' => 'RATE_LIMIT']);
+}
 $pdo->beginTransaction();
 $stmt = $pdo->prepare('SELECT phone, name, last_room, aliases FROM customers WHERE phone = ? FOR UPDATE');
 $stmt->execute([$phone]);

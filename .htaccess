@@ -45,6 +45,9 @@ DirectoryIndex index.html index.php
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set X-Frame-Options "SAMEORIGIN"
+  # Hosting menambahkan Access-Control-Allow-Origin: * → dibuang, API hanya dipakai dari domain ini
+  Header always unset Access-Control-Allow-Origin
+  Header unset Access-Control-Allow-Origin
 
   # HTML & manifest: selalu revalidasi agar update di cPanel langsung terlihat
   <FilesMatch "\.(html|json)$">

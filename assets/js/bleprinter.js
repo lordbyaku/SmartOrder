@@ -304,6 +304,6 @@
   window.GahcPrinter = {
     supported: supported, connect: connect, reconnect: reconnect, disconnect: disconnect, status: status, onChange: onChange,
     cfg: function () { return Object.assign({}, cfg); }, setCfg: setCfg, printOrder: printOrder, printTest: printTest,
-    autoPrint: autoPrint, retryPending: function () { return reconnect().then(flushPending); },
+    autoPrint: autoPrint, resetDone: function () { try { localStorage.removeItem(LS_DONE); } catch (e) { /* */ } }, retryPending: function () { return reconnect().then(flushPending); },
   };
 })();

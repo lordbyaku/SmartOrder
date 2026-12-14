@@ -44,6 +44,22 @@ jobs:
           find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l > /dev/null
           echo "Semua file PHP lolos cek sintaks."
 
+      - name: Cek sintaks semua file JavaScript
+        run: |
+          set -e
+          for f in assets/js/*.js sw.js; do node --check "$f"; done
+          echo "Semua file JS lolos cek sintaks."
+
+      - name: Smoke test (file wajib & versi konsisten)
+        run: |
+          set -e
+          for f in index.html staff.html sw.js api/theme.php api/orders.php api/auth_guest.php api/auth_staff.php config/database.php database/schema.sql .htaccess; do
+            [ -f "$f" ] || { echo "::error::File wajib hilang: $f"; exit 1; }
+          done
+          grep -q 'api/theme.php' index.html && grep -q 'api/theme.php' staff.html || { echo "::error::theme.php tidak dimuat di HTML"; exit 1; }
+          grep -q "rate_limits" database/schema.sql || { echo "::error::schema.sql belum memuat tabel rate_limits"; exit 1; }
+          echo "Smoke test lolos."
+
       - name: Pastikan file rahasia tidak ikut
         run: |
           for f in config/env.php config/vapid.php config/setup.lock setup.lock; do
@@ -69,7 +85,13 @@ jobs:
         run: |
           set -e
           mkdir -p "$RUNNER_TEMP/deploy"
-          rsync -a ./ "$RUNNER_TEMP/deploy/"             --exclude '.git' --exclude '.github' --exclude '.gitignore' --exclude '.gitattributes'             --exclude 'sync.bat' --exclude '*.md'             --exclude 'config/env.php' --exclude 'config/vapid.php' --exclude 'config/setup.lock' --exclude 'setup.lock' --exclude 'config/schema_version.txt'
+          rsync -a ./ "$RUNNER_TEMP/deploy/"             --exclude '.git' --exclude '.github' --exclude '.gitignore' --exclude '.gitattributes'             --exclude 'sync.bat' --exclude '*.md'             --exclude 'config/env.php' --exclude 'config/vapid.php' --exclude 'config/setup.lock' --exclude 'setup.lock' --exclude 'config/schema_version.txt' --exclude 'setup.php'
+          # L3: nomor versi file CSS/JS & cache Service Worker diganti otomatis dengan kode commit
+          #     → setiap deploy, semua HP pasti memuat file terbaru (tidak perlu menaikkan ?v= manual).
+          V="${GITHUB_SHA::8}"
+          sed -i -E "s/(\.(css|js))\?v=[0-9][0-9.]*/\1?v=$V/g" "$RUNNER_TEMP/deploy/index.html" "$RUNNER_TEMP/deploy/staff.html"
+          sed -i -E "s/const CACHE_VERSION = '[^']*'/const CACHE_VERSION = 'gahc-staff-$V'/" "$RUNNER_TEMP/deploy/sw.js"
+          grep -o "app.css?v=[^\"]*" "$RUNNER_TEMP/deploy/staff.html" | head -1
           echo "File yang akan diupload:"; (cd "$RUNNER_TEMP/deploy" && find . -type f | sort)
 
       - name: Pasang lftp
@@ -105,6 +127,7 @@ jobs:
           mirror --reverse --verbose=1 --parallel=4 --no-perms "$RUNNER_TEMP/deploy/" "$FTP_SERVER_DIR"
           set cmd:fail-exit false
           rm -f "$FTP_SERVER_DIR.ftp-deploy-sync-state.json"
+          rm -f "${FTP_SERVER_DIR}setup.php"
           bye
           LFTP
 

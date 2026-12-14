@@ -181,6 +181,13 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 10b. (Tambahan keamanan) Pembatas permintaan per IP untuk registrasi tamu & pesanan (anti spam)
+CREATE TABLE IF NOT EXISTS rate_limits (
+  bucket VARCHAR(100) NOT NULL PRIMARY KEY,
+  hits INT UNSIGNED NOT NULL DEFAULT 0,
+  window_start DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 11. (Tambahan) Pengaturan aplikasi key-value (WhatsApp Fonnte, dll.) — diatur dari tab Pengaturan admin
 CREATE TABLE IF NOT EXISTS app_settings (
   setting_key VARCHAR(64) NOT NULL PRIMARY KEY,

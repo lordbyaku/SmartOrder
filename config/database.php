@@ -13,7 +13,7 @@ if (defined('GAHC_BOOTSTRAPPED')) {
     return;
 }
 define('GAHC_BOOTSTRAPPED', true);
-define('GAHC_VERSION', '1.8.3');
+define('GAHC_VERSION', '1.9.0');
 define('GAHC_ROOT', dirname(__DIR__));
 
 date_default_timezone_set('Asia/Jakarta');
@@ -165,7 +165,7 @@ function db(): PDO
 /* ------------------------------------------------------------------ */
 
 /** Naikkan angka ini setiap ada perubahan struktur tabel. */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SCHEMA_MARKER = __DIR__ . '/schema_version.txt';
 
 /** Kategori bawaan: [nama, nama Inggris, ikon]. */
@@ -213,6 +213,15 @@ function schema_upgrade(PDO $pdo, bool $force = false): void
         }
         if (!column_exists($pdo, 'order_items', 'stock_deducted')) {
             $pdo->exec('ALTER TABLE order_items ADD COLUMN stock_deducted TINYINT(1) NOT NULL DEFAULT 0');
+        }
+        // v3: pembatas permintaan per IP (anti spam) + versi sesi staff (keluarkan perangkat saat password diganti)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS rate_limits (
+            bucket VARCHAR(100) NOT NULL PRIMARY KEY,
+            hits INT UNSIGNED NOT NULL DEFAULT 0,
+            window_start DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        if (!column_exists($pdo, 'staff_users', 'session_version')) {
+            $pdo->exec('ALTER TABLE staff_users ADD COLUMN session_version INT UNSIGNED NOT NULL DEFAULT 1');
         }
         if (!column_exists($pdo, 'orders', 'accept_note')) {
             $pdo->exec("ALTER TABLE orders ADD COLUMN accept_note VARCHAR(255) DEFAULT NULL COMMENT 'Catatan internal staff saat accept' AFTER vhp_staff_name");
@@ -393,7 +402,7 @@ function require_staff(?string $role = null): array
     }
     // Validasi ulang akun tiap 60 detik (akun dihapus / role diubah admin langsung berlaku).
     if ((int) ($_SESSION['checked_at'] ?? 0) < time() - 60) {
-        $st = db()->prepare('SELECT id, username, full_name, role, assigned_outlet FROM staff_users WHERE id = ?');
+        $st = db()->prepare('SELECT id, username, full_name, role, assigned_outlet, session_version FROM staff_users WHERE id = ?');
         $st->execute([(int) $staff['id']]);
         $row = $st->fetch();
         if (!$row) {
@@ -401,11 +410,18 @@ function require_staff(?string $role = null): array
             session_destroy();
             json_error('Akun tidak ditemukan. Silakan login kembali.', 401);
         }
+        // Password diganti / admin menekan "Keluarkan Perangkat" → semua sesi lama berakhir.
+        if (isset($_SESSION['sv']) && (int) $_SESSION['sv'] !== (int) $row['session_version']) {
+            $_SESSION = [];
+            session_destroy();
+            json_error('Sesi berakhir karena password / akses akun diubah. Silakan login kembali.', 401);
+        }
         $staff = [
             'id' => (int) $row['id'], 'username' => $row['username'], 'full_name' => $row['full_name'],
             'role' => $row['role'], 'assigned_outlet' => $row['assigned_outlet'] ?: 'ALL',
         ];
         $_SESSION['staff'] = $staff;
+        $_SESSION['sv'] = (int) $row['session_version'];
         $_SESSION['checked_at'] = time();
     }
     if ($role === 'admin' && ($staff['role'] ?? '') !== 'admin') {
@@ -417,6 +433,37 @@ function require_staff(?string $role = null): array
     // Sesi read-only setelah validasi supaya polling paralel tidak saling mengunci file sesi.
     session_write_close();
     return $staff;
+}
+
+/**
+ * Pembatas permintaan sederhana (fixed window) per kunci, mis. 'order:IP'.
+ * Mengembalikan false bila batas sudah terlampaui. Gagal DB → tetap diizinkan (jangan blokir tamu).
+ */
+function rate_limit_hit(PDO $pdo, string $bucket, int $max, int $windowSec): bool
+{
+    try {
+        $pdo->prepare('INSERT INTO rate_limits (bucket, hits, window_start) VALUES (?, 1, NOW())
+                       ON DUPLICATE KEY UPDATE
+                         hits = IF(window_start < DATE_SUB(NOW(), INTERVAL ? SECOND), 1, hits + 1),
+                         window_start = IF(window_start < DATE_SUB(NOW(), INTERVAL ? SECOND), NOW(), window_start)')
+            ->execute([substr($bucket, 0, 100), $windowSec, $windowSec]);
+        $st = $pdo->prepare('SELECT hits FROM rate_limits WHERE bucket = ?');
+        $st->execute([substr($bucket, 0, 100)]);
+        if (random_int(1, 200) === 1) {
+            $pdo->exec('DELETE FROM rate_limits WHERE window_start < DATE_SUB(NOW(), INTERVAL 1 DAY)');
+        }
+        return (int) $st->fetchColumn() <= $max;
+    } catch (Throwable $e) {
+        error_log('[GAHC] rate limit: ' . $e->getMessage());
+        return true;
+    }
+}
+
+/** ID perangkat tamu dari header X-Device-Id (acak, dibuat di HP tamu). '' bila tidak ada / tidak valid. */
+function guest_device_id(): string
+{
+    $v = (string) ($_SERVER['HTTP_X_DEVICE_ID'] ?? '');
+    return preg_match('/^[A-Za-z0-9\-]{16,64}$/', $v) ? $v : '';
 }
 
 /** Role staff: admin (CMS penuh), manager (FB SPV/Manager: + kelola menu), cashier. */
