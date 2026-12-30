@@ -115,6 +115,8 @@ jobs:
             SSL="set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate no;"
             echo "Mode: FTPS (TLS)"
           fi
+          # Halaman (index/staff.html) & sw.js di-upload PALING AKHIR, setelah CSS/JS/API selesai.
+          #     → HP yang membuka aplikasi saat deploy tidak menyimpan JS lama dengan nomor versi baru.
           # Tanpa --delete: file di server yang tidak ada di repo (env.php, foto upload, sesi, log) TIDAK dihapus.
           export LFTP_PASSWORD="$FTP_PASSWORD"
           lftp -u "$FTP_USERNAME" --env-password -p "$PORT" "$FTP_SERVER" <<LFTP
@@ -124,7 +126,8 @@ jobs:
           set net:max-retries 3
           set net:reconnect-interval-base 5
           set cmd:fail-exit true
-          mirror --reverse --verbose=1 --parallel=4 --no-perms "$RUNNER_TEMP/deploy/" "$FTP_SERVER_DIR"
+          mirror --reverse --verbose=1 --parallel=4 --no-perms --exclude '^(index[.]html|staff[.]html|sw[.]js)$' "$RUNNER_TEMP/deploy/" "$FTP_SERVER_DIR"
+          put -O "$FTP_SERVER_DIR" "$RUNNER_TEMP/deploy/sw.js" "$RUNNER_TEMP/deploy/index.html" "$RUNNER_TEMP/deploy/staff.html"
           set cmd:fail-exit false
           rm -f "$FTP_SERVER_DIR.ftp-deploy-sync-state.json"
           rm -f "${FTP_SERVER_DIR}setup.php"
