@@ -13,7 +13,7 @@ if (defined('GAHC_BOOTSTRAPPED')) {
     return;
 }
 define('GAHC_BOOTSTRAPPED', true);
-define('GAHC_VERSION', '1.9.0');
+define('GAHC_VERSION', '1.10.0');
 define('GAHC_ROOT', dirname(__DIR__));
 
 date_default_timezone_set('Asia/Jakarta');
@@ -165,7 +165,7 @@ function db(): PDO
 /* ------------------------------------------------------------------ */
 
 /** Naikkan angka ini setiap ada perubahan struktur tabel. */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const SCHEMA_MARKER = __DIR__ . '/schema_version.txt';
 
 /** Kategori bawaan: [nama, nama Inggris, ikon]. */
@@ -210,6 +210,16 @@ function schema_upgrade(PDO $pdo, bool $force = false): void
         }
         if (!column_exists($pdo, 'menus', 'stock_qty')) {
             $pdo->exec("ALTER TABLE menus ADD COLUMN stock_qty INT DEFAULT NULL COMMENT 'NULL = stok tidak dibatasi' AFTER is_available");
+        }
+        // v4: label Favorit, info bahan/alergen & catatan cepat (semua opsional) untuk detail menu tamu
+        if (!column_exists($pdo, 'menus', 'is_favorite')) {
+            $pdo->exec('ALTER TABLE menus ADD COLUMN is_favorite TINYINT(1) NOT NULL DEFAULT 0');
+        }
+        if (!column_exists($pdo, 'menus', 'allergens')) {
+            $pdo->exec("ALTER TABLE menus ADD COLUMN allergens VARCHAR(400) DEFAULT NULL COMMENT 'Dipisah koma; NULL = tidak ditampilkan'");
+        }
+        if (!column_exists($pdo, 'menus', 'quick_notes')) {
+            $pdo->exec("ALTER TABLE menus ADD COLUMN quick_notes VARCHAR(400) DEFAULT NULL COMMENT 'Pilihan catatan cepat, dipisah koma'");
         }
         if (!column_exists($pdo, 'order_items', 'stock_deducted')) {
             $pdo->exec('ALTER TABLE order_items ADD COLUMN stock_deducted TINYINT(1) NOT NULL DEFAULT 0');

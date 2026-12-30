@@ -56,6 +56,16 @@ Kode QR untuk keempat outlet dibuat dan dicetak dari menu **QR Code** di dashboa
   - Filter **Stok menipis (≤5)** dan **Habis** di daftar menu membantu cek sebelum jam ramai.
 - **Kelola Kategori** (Admin & FB SPV/Manager): tambah kategori baru, ganti nama, nama Inggris (untuk tamu yang memilih EN), dan urutan tampil di menu tamu. Ganti nama kategori otomatis memindahkan semua menunya. Kategori hanya bisa dihapus bila tidak dipakai menu.
 
+### Favorit, info bahan & catatan cepat (v1.10)
+Ketiganya ada di form **Edit Menu** dan bersifat opsional. Bila dikosongkan, bagian itu tidak tampil di menu tamu.
+- **★ Favorit**: label emas di daftar dan detail menu. Sebaiknya hanya 5–8 menu.
+- **Info bahan / alergen**: tampil sebagai "Mengandung: …". Pisahkan dengan koma. **Wajib dicek dapur dulu** karena menyangkut alergi.
+- **Catatan cepat**: pilihan yang bisa diketuk tamu, misalnya `Tidak pedas, Tanpa telur`. Pilihannya masuk ke catatan item pesanan.
+
+Maksimal 8 isian per kolom, tiap isian maksimal 40 huruf.
+
+Di halaman tamu: ketuk foto/nama menu untuk membuka detail, chip kategori melompat ke bagiannya, status pesanan bertahap (Accept = "Diproses", Selesai/Antar = "Selesai"), dan tombol **Pesan lagi**. Tawaran "Tambah minuman?" di keranjang muncul bila belum ada minuman; minuman dikenali dari **nama kategori** (mis. Tea, Coffee, Juice, Mocktail, Milkshake, Minuman) dan yang berlabel Favorit didahulukan.
+
 ### Catatan saat Accept order
 - Di jendela **Accept & Post to VHP** ada kolom **Catatan (opsional)**. Catatan ini internal: tampil di kartu pesanan, detail, laporan Transaksi, Transaksi CSV (kolom "Catatan Staff"), struk cetak ulang, dan bisa dicari. **Tidak terlihat oleh tamu.**
 

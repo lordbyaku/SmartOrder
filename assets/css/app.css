@@ -250,6 +250,55 @@ button.guest-chip:hover { background: rgba(255, 255, 255, .15); }
 .qty span { min-width: 28px; text-align: center; font-weight: 800; }
 .add-btn { border: 0; background: var(--navy); color: #fff; border-radius: 10px; padding: 8px 14px; font-weight: 800; font-size: 13px; }
 .add-btn:disabled { background: #c9cdd3; }
+/* Label Favorit, kartu bisa diketuk, detail menu */
+.fav-tag { display: inline-block; background: #f3d58e; color: #3a2a05; font-size: 12px; font-weight: 700; line-height: 1.5; padding: 1px 9px; border-radius: 999px; margin-bottom: 4px; }
+.menu-card .thumb[data-action] { cursor: pointer; }
+.info-btn { display: block; width: 100%; border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
+.info-btn .name { display: block; }
+.modal.dv { position: relative; overflow: hidden; }
+.dv-body { padding: 0; flex: 1; }
+.dv-photo { height: 240px; background: #efe8da; color: var(--navy-3); display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 60px; overflow: hidden; }
+.dv-photo.empty-photo { height: 130px; }
+.dv-photo img { width: 100%; height: 100%; object-fit: cover; }
+.dv-close { position: absolute; top: 12px; right: 12px; z-index: 2; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .35); background: rgba(6, 16, 42, .8); color: #fff; font-size: 18px; line-height: 1; }
+.dv-info { padding: 16px 18px 20px; }
+.dv-name { margin: 2px 0 4px; font-size: 20px; color: var(--heading, var(--navy)); }
+.dv-price { font-size: 17px; font-weight: 800; color: var(--heading, var(--navy)); }
+.dv-desc { margin: 10px 0 0; font-size: 15px; line-height: 1.55; white-space: pre-line; }
+.dv-info .stock-left { font-size: 13px; font-weight: 700; color: var(--amber); margin-top: 8px; }
+.dv-sec { margin-top: 16px; }
+.dv-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.dv-tags .chip { min-height: 40px; }
+.dv-tag { background: var(--grey-bg); border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 600; }
+.modal-foot.dv-foot { flex-wrap: nowrap; align-items: center; }
+.dv-foot .qty { flex: none; }
+.dv-foot .qty button { width: 42px; height: 42px; }
+.dv-foot .qty button:disabled { opacity: .4; }
+.dv-foot .btn { min-width: 0; }
+/* Foto terbang ke keranjang (0,45 detik) & kilau sekali di tombol Kirim */
+.fly-thumb { position: fixed; z-index: 150; width: 64px; height: 64px; border-radius: 16px; overflow: hidden; pointer-events: none; background: #f3d58e; color: #3a2a05; display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 26px; box-shadow: 0 8px 20px rgba(0, 0, 0, .3); }
+.fly-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.shimmer { position: relative; overflow: hidden; }
+.shimmer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 60px; background: rgba(255, 255, 255, .45); transform: translateX(-120px) skewX(-20deg); animation: shimmer 1s ease-out .4s 1; }
+@keyframes shimmer { to { transform: translateX(700px) skewX(-20deg); } }
+@media (prefers-reduced-motion: reduce) { .shimmer::after { display: none; } }
+/* Tawaran minuman di keranjang */
+.upsell { margin-top: 14px; }
+.upsell-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
+.upsell-item { border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; font-size: 14px; }
+.upsell-item .add-btn { margin-top: auto; min-height: 40px; }
+.upsell-item .muted { margin: 2px 0 8px; }
+/* Status pesanan bertahap */
+.timeline { list-style: none; margin: 14px 0 6px; padding: 0; }
+.timeline li { display: flex; gap: 12px; position: relative; padding-bottom: 16px; }
+.timeline li:last-child { padding-bottom: 0; }
+.timeline li:not(:last-child)::before { content: ""; position: absolute; left: 15px; top: 32px; bottom: 0; width: 2px; background: var(--line); }
+.timeline .dot { width: 32px; height: 32px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; background: var(--grey-bg); color: var(--muted); }
+.timeline li.on .dot { background: var(--gold); color: #0b192c; }
+.tl-t { font-weight: 600; color: var(--muted); }
+.timeline li.on .tl-t { font-weight: 700; color: var(--ink); }
+.tl-s { font-size: 13px; color: var(--muted); }
+.reorder { margin-top: 12px; }
 .cat-title { font-family: var(--serif); color: var(--navy); font-size: 18px; margin: 18px 0 8px; }
 .cart-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; padding: 10px 16px calc(10px + var(--safe-bottom));
@@ -557,6 +606,10 @@ html[data-theme="glass"] .summary, html[data-theme="glass"] .ocard .items { back
 html[data-theme="glass"] .summary .total { border-top-color: rgba(255, 255, 255, .25); }
 html[data-theme="glass"] :is(.menu-card .thumb, .thumb-sm, .preview-img) { background: rgba(255, 255, 255, .08); color: #e5cc95; border: 1px solid rgba(255, 255, 255, .14); }
 html[data-theme="glass"] .menu-card .price { color: #f3d58e; }
+html[data-theme="glass"] .dv-photo { background: rgba(255, 255, 255, .08); color: #e5cc95; }
+html[data-theme="glass"] .dv-name { color: var(--ink); }
+html[data-theme="glass"] .upsell-item { background: rgba(255, 255, 255, .06); border-color: var(--lg-border); }
+html[data-theme="glass"] .timeline li.on .dot { background: #e5c27a; }
 html[data-theme="glass"] .menu-card .desc { font-size: 13px; line-height: 1.4; }
 html[data-theme="glass"] .menu-card .thumb { border-radius: 17px; }
 html[data-theme="glass"] .status-steps i { background: rgba(255, 255, 255, .15); }
@@ -634,6 +687,8 @@ html[data-theme="modern"] .table td, html[data-theme="modern"] .outlet-row, html
 html[data-theme="modern"] .table tfoot td, html[data-theme="modern"] .summary, html[data-theme="modern"] .ocard .items { background: #f9fafb; }
 html[data-theme="modern"] .summary .total { border-top-color: var(--line); }
 html[data-theme="modern"] :is(.menu-card .thumb, .thumb-sm, .preview-img) { background: #f1f3f5; }
+html[data-theme="modern"] .dv-photo { background: #f1f3f5; }
+html[data-theme="modern"] .timeline li.on .dot { background: var(--ink); color: #fff; }
 html[data-theme="modern"] .type-choice button { border-width: 1px; }
 html[data-theme="modern"] .type-choice button:hover { border-color: var(--ink); }
 html[data-theme="modern"] .status-steps i.on, html[data-theme="modern"] .meter span, html[data-theme="modern"] .vbar-fill { background: var(--ink); }

@@ -1512,7 +1512,7 @@
           return '<div class="tiny nowrap">• ' + esc(o) + (cp != null ? ' <b>' + fmt(cp) + '</b>' : '') + '</div>';
         }).join('');
         return '<tr><td>' + (m.image_url ? '<img class="thumb-sm" src="' + esc(m.image_url) + '" alt="" loading="lazy">' : '<div class="thumb-sm">🍽️</div>') + '</td>' +
-          '<td><div class="bold">' + esc(m.name) + '</div><div class="tiny muted">' + esc(m.vhp_code || '—') + '</div></td>' +
+          '<td><div class="bold">' + esc(m.name) + '</div><div class="tiny muted">' + esc(m.vhp_code || '—') + '</div>' + (m.is_favorite ? '<span class="badge gold">★ Favorit</span>' : '') + '</td>' +
           '<td class="small">' + esc(m.category) + '</td>' +
           '<td class="right nowrap">' + fmt(m.base_price) + '</td>' +
           '<td class="small">' + esc(+m.tax_service_rate) + '%</td>' +
@@ -1705,6 +1705,12 @@
           '<div class="seg" id="fRateSeg">' + [21, 10, 0].map(function (r) { return '<button type="button" data-rate="' + r + '"' + (+m.tax_service_rate === r ? ' class="active"' : '') + '>' + r + '%</button>'; }).join('') + '</div>' +
           '<input class="input sm" id="fRate" type="number" min="0" max="100" step="0.5" style="width:100px" value="' + esc(+m.tax_service_rate) + '"></div></div>' +
         '<label class="field"><span>Deskripsi</span><textarea class="input" id="fDesc" maxlength="2000">' + esc(m.description || '') + '</textarea></label>' +
+        '<label class="check"><input type="checkbox" id="fFav"' + (m.is_favorite ? ' checked' : '') + '> ★ Tampilkan label Favorit di menu tamu</label>' +
+        '<div class="grid grid-2">' +
+          '<label class="field"><span>Info bahan / alergen (opsional)</span><input class="input" id="fAllergen" maxlength="400" placeholder="Contoh: Udang, Telur, Kacang" value="' + esc(m.allergens || '') + '"></label>' +
+          '<label class="field"><span>Catatan cepat (opsional)</span><input class="input" id="fQuick" maxlength="400" placeholder="Contoh: Tidak pedas, Tanpa telur" value="' + esc(m.quick_notes || '') + '"></label>' +
+        '</div>' +
+        '<div class="hint">Pisahkan dengan koma, maksimal 8. Bila dikosongkan, bagian itu tidak tampil di menu tamu. Pastikan info bahan sudah dicek dapur karena menyangkut alergi.</div>' +
         '<div><span class="label">Foto Menu</span><div class="row wrap" style="align-items:flex-start">' +
           '<img class="preview-img" id="fImgPrev" src="' + esc(m.image_url || '') + '" alt=""' + (m.image_url ? '' : ' hidden') + ' style="max-width:120px">' +
           '<div class="stack"><input type="file" id="fImg" accept="image/jpeg,image/png,image/webp">' +
@@ -1749,6 +1755,7 @@
         id: isNew ? 0 : m.id, name: $('#fName', w).value.trim(), vhp_code: $('#fVhp', w).value.trim(), category: $('#fCat', w).value,
         base_price: $('#fPrice', w).value, tax_service_rate: $('#fRate', w).value, description: $('#fDesc', w).value.trim(),
         image_url: imageUrl, is_available: $('#fAvail', w).checked ? 1 : 0, outlets: outlets,
+        is_favorite: $('#fFav', w).checked ? 1 : 0, allergens: $('#fAllergen', w).value.trim(), quick_notes: $('#fQuick', w).value.trim(),
         track_stock: $('#fTrack', w).checked ? 1 : 0, stock_qty: $('#fStock', w).value.trim(),
       };
       err.hidden = true;

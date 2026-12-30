@@ -52,6 +52,12 @@
       menuChanged: 'Menu diperbarui. Silakan periksa kembali keranjang Anda.',
       invalidOutlet: 'Link outlet tidak dikenal. Silakan pilih outlet.',
       reqName: 'Nama lengkap wajib diisi.', reqPhone: 'Nomor HP tidak valid.', reqRoom: 'Nomor kamar wajib diisi.',
+      favorite: 'Favorit', contains: 'Mengandung', quickNote: 'Catatan cepat', detailOf: 'Lihat detail', closedShort: 'Outlet tutup',
+      addDrink: 'Tambah minuman?', reorder: 'Pesan lagi',
+      reorderNone: 'Menu dari pesanan ini sedang tidak tersedia di outlet ini.',
+      reorderSkip: function (n) { return 'Tidak tersedia / stok kurang: ' + n; },
+      statusLabel: 'Status pesanan', notYet: 'Belum',
+      steps: [['Pesanan terkirim', 'Menunggu konfirmasi outlet'], ['Diproses', 'Pesanan sedang disiapkan'], ['Selesai', 'Pesanan siap / diantar']],
     },
     en: {
       hotel: 'Grand Artos Hotel & Convention',
@@ -90,6 +96,12 @@
       menuChanged: 'The menu was updated. Please review your cart.',
       invalidOutlet: 'Unknown outlet link. Please choose an outlet.',
       reqName: 'Full name is required.', reqPhone: 'Invalid phone number.', reqRoom: 'Room number is required.',
+      favorite: 'Favorite', contains: 'Contains', quickNote: 'Quick notes', detailOf: 'View details', closedShort: 'Outlet closed',
+      addDrink: 'Add a drink?', reorder: 'Order again',
+      reorderNone: 'The items in this order are not available at this outlet right now.',
+      reorderSkip: function (n) { return 'Not available / low stock: ' + n; },
+      statusLabel: 'Order status', notYet: 'Not yet',
+      steps: [['Order sent', 'Waiting for outlet confirmation'], ['In progress', 'Your order is being prepared'], ['Done', 'Order ready / on delivery']],
     },
   };
 
@@ -252,6 +264,7 @@
   function closeModal(wrap) {
     if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
     if (wrap === cartModal) cartModal = null;
+    if (detail && wrap === detail.modal) detail = null;
     if (!$('#modalRoot').children.length) document.body.style.overflow = '';
     var rf = wrap && wrap._returnFocus;
     if (rf && rf.focus && document.contains(rf)) { try { rf.focus({ preventScroll: true }); } catch (e) { /* */ } }
@@ -437,10 +450,56 @@
         '</div>' +
         '<div id="menuList"></div>' +
       '</main>';
-    $('#searchInput').addEventListener('input', function (e) { state.search = e.target.value; renderMenuList(); });
+    $('#searchInput').addEventListener('input', function (e) { state.search = e.target.value; renderMenuList(); spyCategory(); });
     watchHeaderHeight();
     renderMenuList();
     renderCartBar();
+    spyCategory();
+  }
+
+  function reduceMotion() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+
+  /** Batas bawah header + toolbar yang menempel. */
+  function stickyBottom() {
+    var h = $('.app-header'), tb = $('.menu-toolbar');
+    return (h ? h.offsetHeight : 0) + (tb ? tb.offsetHeight : 0);
+  }
+  function setActiveChip(cat) {
+    state.category = cat;
+    var box = $('.menu-toolbar .chips');
+    if (!box) return;
+    box.querySelectorAll('[data-cat]').forEach(function (b) {
+      var on = b.getAttribute('data-cat') === cat;
+      if (on && !b.classList.contains('active')) box.scrollLeft = b.offsetLeft - box.offsetLeft - (box.clientWidth - b.offsetWidth) / 2;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on);
+    });
+  }
+  /** Chip kategori yang aktif mengikuti bagian yang sedang dilihat tamu. */
+  var spyLockUntil = 0;
+  function spyCategory() {
+    if (Date.now() < spyLockUntil || !$('#menuList')) return;
+    var line = stickyBottom() + 24, cur = 'ALL', secs = document.querySelectorAll('[data-sec]');
+    if (window.scrollY > 8) {
+      secs.forEach(function (s) { if (s.getBoundingClientRect().top <= line) cur = s.getAttribute('data-sec'); });
+      if (secs.length && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) cur = secs[secs.length - 1].getAttribute('data-sec');
+    }
+    if (cur !== state.category) setActiveChip(cur);
+  }
+  var spyQueued = false;
+  window.addEventListener('scroll', function () {
+    if (spyQueued) return;
+    spyQueued = true;
+    requestAnimationFrame(function () { spyQueued = false; spyCategory(); });
+  }, { passive: true });
+  function jumpToCategory(cat) {
+    if (state.search) { state.search = ''; $('#searchInput').value = ''; renderMenuList(); }
+    var sec = null;
+    document.querySelectorAll('[data-sec]').forEach(function (s) { if (s.getAttribute('data-sec') === cat) sec = s; });
+    var y = sec ? sec.getBoundingClientRect().top + window.scrollY - stickyBottom() - 4 : 0;
+    spyLockUntil = Date.now() + 800; // selama animasi scroll, chip tidak berkedip melewati kategori lain
+    setActiveChip(cat);
+    window.scrollTo({ top: Math.max(0, y), behavior: reduceMotion() ? 'auto' : 'smooth' });
   }
 
   /** Toolbar pencarian menempel tepat di bawah header (tinggi header berubah: chip tamu, tab, lebar layar). */
@@ -474,11 +533,111 @@
       ? '<img src="' + esc(thumbUrl(m.image_url)) + '" data-full="' + esc(m.image_url) + '" data-ico="' + initial + '" alt="" loading="lazy" decoding="async" width="92" height="92">'
       : initial;
     return '<div class="menu-card' + (m.is_available ? '' : ' soldout') + '">' +
-      '<div class="thumb" aria-hidden="true">' + img + '</div>' +
-      '<div class="info"><div class="name">' + esc(m.name) + '</div>' +
-        (m.description ? '<div class="desc">' + esc(m.description) + '</div>' : '') +
+      '<div class="thumb" aria-hidden="true" data-action="detail" data-id="' + m.id + '">' + img + '</div>' +
+      '<div class="info">' + (m.is_favorite ? '<div>' + favHTML() + '</div>' : '') +
+        '<button type="button" class="info-btn" data-action="detail" data-id="' + m.id + '" aria-haspopup="dialog" title="' + esc(t.detailOf) + '"><span class="name">' + esc(m.name) + '</span>' +
+        (m.description ? '<span class="desc">' + esc(m.description) + '</span>' : '') + '</button>' +
         (m.is_available && m.stock != null && m.stock <= 10 ? '<div class="stock-left">' + esc(t.stockLeft(m.stock)) + '</div>' : '') +
         '<div class="foot"><span class="price">' + fmt(m.price) + '</span>' + action + '</div></div></div>';
+  }
+
+  function favHTML() { return '<span class="fav-tag">★ ' + esc(T().favorite) + '</span>'; }
+
+  /* ---------------------- Detail menu (quick view) ------------------- */
+  var detail = null; // { id, qty, notes: [], modal }
+  function openDetail(id) {
+    var m = menuById(id), t = T();
+    if (!m || detail) return;
+    var initial = esc((String(m.name || '').trim().charAt(0) || '•').toUpperCase());
+    detail = { id: id, qty: 1, notes: [], modal: null };
+    detail.modal = openModal(
+      '<button class="dv-close" data-action="close-detail" aria-label="' + esc(t.close) + '">✕</button>' +
+      '<div class="modal-body dv-body">' +
+        '<div class="dv-photo' + (m.image_url ? '' : ' empty-photo') + '">' + (m.image_url ? '<img src="' + esc(m.image_url) + '" data-ico="' + initial + '" alt="">' : '<span aria-hidden="true">' + initial + '</span>') + '</div>' +
+        '<div class="dv-info">' + (m.is_favorite ? favHTML() : '') +
+          '<h3 class="dv-name">' + esc(m.name) + '</h3><div class="dv-price">' + fmt(m.price) + '</div>' +
+          (m.description ? '<p class="dv-desc">' + esc(m.description) + '</p>' : '') +
+          (m.is_available && m.stock != null && m.stock <= 10 ? '<div class="stock-left">' + esc(t.stockLeft(m.stock)) + '</div>' : '') +
+          (m.allergens && m.allergens.length ? '<div class="dv-sec"><span class="label">' + esc(t.contains) + '</span><div class="dv-tags">' + m.allergens.map(function (a) { return '<span class="dv-tag">' + esc(a) + '</span>'; }).join('') + '</div></div>' : '') +
+          (m.quick_notes && m.quick_notes.length ? '<div class="dv-sec"><span class="label">' + esc(t.quickNote) + '</span><div class="dv-tags">' + m.quick_notes.map(function (n) { return '<button type="button" class="chip" data-action="dv-note" data-note="' + esc(n) + '" aria-pressed="false">' + esc(n) + '</button>'; }).join('') + '</div></div>' : '') +
+        '</div></div>' +
+      '<div class="modal-foot dv-foot">' +
+        '<div class="qty" role="group" aria-label="' + esc(t.qtyOf + ' ' + m.name) + '"><button data-action="dv-dec" aria-label="' + esc(t.decItem) + '">−</button><span id="dvQty" aria-live="polite">1</span><button data-action="dv-inc" aria-label="' + esc(t.incItem) + '">+</button></div>' +
+        '<button class="btn gold lg" id="dvAdd" data-action="dv-add"></button></div>', { sheet: true });
+    detail.modal.firstChild.classList.add('dv');
+    updateDetail();
+  }
+  function closeDetail() { if (detail) closeModal(detail.modal); }
+  function updateDetail() {
+    var m = menuById(detail.id), t = T(), w = detail.modal;
+    var left = m && m.is_available && isOpen() ? maxQty(m) - qtyInCart(m.id) : 0;
+    detail.qty = Math.max(1, Math.min(detail.qty, Math.max(1, left)));
+    $('#dvQty', w).textContent = detail.qty;
+    $('[data-action="dv-dec"]', w).disabled = detail.qty <= 1;
+    $('[data-action="dv-inc"]', w).disabled = detail.qty >= left;
+    var b = $('#dvAdd', w);
+    b.disabled = left < 1;
+    b.textContent = !isOpen() ? t.closedShort : !m.is_available ? t.soldOut : left < 1 ? t.stockMax(maxQty(m), m.name) : t.add + ' · ' + fmt(m.price * detail.qty);
+  }
+  function toggleDetailNote(el) {
+    if (!detail) return;
+    var n = el.getAttribute('data-note'), i = detail.notes.indexOf(n);
+    if (i === -1) detail.notes.push(n); else detail.notes.splice(i, 1);
+    el.classList.toggle('active', i === -1);
+    el.setAttribute('aria-pressed', i === -1);
+  }
+  function addFromDetail() {
+    if (!detail) return;
+    var d = detail, src = flySource($('.dv-photo', d.modal));
+    if (!addLine(d.id, d.qty, d.notes.join(', '))) { updateDetail(); return; }
+    closeDetail();
+    renderMenuList();
+    renderCartBar();
+    var back = document.querySelector('.info-btn[data-id="' + d.id + '"]');
+    if (back) back.focus({ preventScroll: true });
+    flyToCart(src);
+  }
+  /** Tambah sejumlah qty dengan catatan (baris dengan catatan sama digabung). false bila tidak bisa / melebihi stok. */
+  function addLine(id, qty, note) {
+    var m = menuById(id);
+    note = String(note || '').slice(0, 255);
+    if (!m || !m.is_available || !isOpen() || qtyInCart(id) + qty > maxQty(m)) return false;
+    var same = state.cart.filter(function (c) { return c.menu_id === id && (c.note || '') === note; })[0];
+    if (same) same.qty += qty; else state.cart.push({ menu_id: id, qty: qty, note: note });
+    invalidateRequestId();
+    saveCart();
+    return true;
+  }
+
+  /* ------------------- Animasi foto terbang ke keranjang ------------- */
+  /** Ambil posisi & isi foto SEBELUM daftar menu digambar ulang. */
+  function flySource(el) {
+    if (!el || reduceMotion() || !el.animate) return null;
+    var r = el.getBoundingClientRect(), img = el.querySelector('img');
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, src: img ? img.currentSrc || img.src : '', text: img ? '' : el.textContent };
+  }
+  function pulseCart() {
+    var b = $('#cartBar .btn');
+    if (b && b.animate && !reduceMotion()) b.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.04)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+  }
+  function flyToCart(from) {
+    var b = $('#cartBar .btn');
+    if (!from || !b) return;
+    var t = b.getBoundingClientRect(), e = document.createElement('div');
+    e.className = 'fly-thumb';
+    e.setAttribute('aria-hidden', 'true');
+    if (from.src) { var i = document.createElement('img'); i.alt = ''; i.src = from.src; e.appendChild(i); } else e.textContent = from.text;
+    e.style.left = (from.x - 32) + 'px';
+    e.style.top = (from.y - 32) + 'px';
+    document.body.appendChild(e);
+    var dx = t.left + 34 - from.x, dy = t.top + t.height / 2 - from.y;
+    var done = function () { if (e.parentNode) { e.remove(); pulseCart(); } };
+    e.animate([
+      { transform: 'none', opacity: 1 },
+      { transform: 'translate(' + dx * 0.5 + 'px,' + (dy * 0.35 - 40) + 'px) scale(.8)', opacity: 1, offset: 0.45 },
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.3)', opacity: 0.4 },
+    ], { duration: 450, easing: 'ease-in' }).onfinish = done;
+    setTimeout(done, 900); // cadangan bila tab sempat disembunyikan
   }
 
   /** Foto menu versi kecil (dibuat otomatis saat upload). Foto lama tanpa versi kecil → otomatis pakai foto asli. */
@@ -499,16 +658,15 @@
     if (!el) return;
     var q = state.search.trim().toLowerCase();
     var list = state.menus.filter(function (m) {
-      if (state.category !== 'ALL' && m.category !== state.category) return false;
       if (q && (m.name + ' ' + (m.description || '')).toLowerCase().indexOf(q) === -1) return false;
       return true;
     });
     if (!list.length) { el.innerHTML = '<div class="empty"><div class="big">🍽️</div>' + esc(t.noMenu) + '</div>'; return; }
-    if (state.category === 'ALL' && !q) {
+    if (!q) {
       el.innerHTML = CATEGORIES.map(function (c) {
         var items = list.filter(function (m) { return m.category === c; });
         if (!items.length) return '';
-        return '<h3 class="cat-title">' + esc(catLabel(c)) + '</h3><div class="menu-grid">' + items.map(menuCardHTML).join('') + '</div>';
+        return '<h3 class="cat-title" data-sec="' + esc(c) + '">' + esc(catLabel(c)) + '</h3><div class="menu-grid">' + items.map(menuCardHTML).join('') + '</div>';
       }).join('');
       // menu dengan kategori yang belum terdaftar (server lama) tetap tampil
       var rest = list.filter(function (m) { return CATEGORIES.indexOf(m.category) === -1; });
@@ -580,11 +738,32 @@
     cartModal = openModal('<div class="modal-head"><h3>' + esc(T().cart) + '</h3><button class="icon-btn" data-action="close-cart" aria-label="' + esc(T().close) + '">✕</button></div>' +
       '<div class="modal-body" id="cartBody"></div><div class="modal-foot" id="cartFoot"></div>', { sheet: true });
     renderCartContent();
+    var send = $('#sendBtn');
+    if (send && !send.disabled) send.classList.add('shimmer'); // kilau lewat sekali saat keranjang dibuka
   }
   function closeCart() { if (cartModal) { closeModal(cartModal); cartModal = null; } }
 
+  /** Kategori minuman dikenali dari namanya (Tea Time, Coffee Addict, Fresh Juice, Mocktail, Minuman, …). */
+  var DRINK_RE = /\b(tea|teh|coffee|kopi|juice|jus|mocktails?|cocktails?|milk ?shakes?|smoothies?|drinks?|beverages?|minuman|minum)\b/i;
+  function isDrink(m) { return DRINK_RE.test(m.category) || DRINK_RE.test(CAT_EN[m.category] || ''); }
+  /** Maks 2 minuman (Favorit lebih dulu, beda kategori) bila keranjang belum berisi minuman. */
+  function upsellHTML() {
+    var t = T();
+    if (!isOpen() || state.submitting || state.cart.some(function (c) { var m = menuById(c.menu_id); return m && isDrink(m); })) return '';
+    var list = state.menus.filter(function (m) { return isDrink(m) && m.is_available; });
+    list = list.filter(function (m) { return m.is_favorite; }).concat(list.filter(function (m) { return !m.is_favorite; }));
+    var pick = list.slice(0, 1);
+    if (list.length > 1) pick.push(list.slice(1).filter(function (m) { return m.is_favorite || m.category !== pick[0].category; })[0] || list[1]);
+    if (!pick.length) return '';
+    return '<div class="upsell"><div class="label">' + esc(t.addDrink) + '</div><div class="upsell-row">' + pick.map(function (m) {
+      return '<div class="upsell-item"><div class="bold">' + esc(m.name) + '</div><div class="small muted">' + fmt(m.price) + '</div>' +
+        '<button type="button" class="add-btn" data-action="upsell" data-id="' + m.id + '" aria-label="' + esc(t.add + ' ' + m.name) + '">+ ' + esc(t.add) + '</button></div>';
+    }).join('') + '</div></div>';
+  }
+
   function renderCartContent() {
     var t = T();
+    var typedRoom = $('#cartRoom') ? $('#cartRoom').value : null; // jangan hilangkan nomor kamar yang baru diketik
     var body = $('#cartBody'), foot = $('#cartFoot');
     if (!body) return;
     if (!state.cart.length) {
@@ -594,7 +773,7 @@
     }
     var tot = cartTotals();
     var typeBlock = isRS()
-      ? '<label class="field"><span>' + esc(t.changeRoom) + '</span><input class="input" id="cartRoom" maxlength="20" autocapitalize="characters" value="' + esc(state.session.lastRoom || '') + '"></label>'
+      ? '<label class="field"><span>' + esc(t.changeRoom) + '</span><input class="input" id="cartRoom" maxlength="20" autocapitalize="characters" value="' + esc(typedRoom !== null ? typedRoom : state.session.lastRoom || '') + '"></label>'
       : '<div><span class="label">' + esc(t.orderType) + '</span><div class="seg">' +
           '<button class="' + (state.orderType === 'Dine In' ? 'active' : '') + '" data-action="cart-type" data-type="Dine In">🍽️ Dine In</button>' +
           '<button class="' + (state.orderType === 'Take Away' ? 'active' : '') + '" data-action="cart-type" data-type="Take Away">🛍️ Take Away</button>' +
@@ -609,7 +788,7 @@
           '<div class="right"><div class="bold">' + fmt(m.price * c.qty) + '</div><div class="qty" style="margin-top:6px">' +
             '<button data-action="line-dec" data-index="' + i + '" aria-label="' + esc(t.decItem + ' ' + m.name) + '">−</button><span>' + c.qty + '</span>' +
             '<button data-action="line-inc" data-index="' + i + '" aria-label="' + esc(t.incItem + ' ' + m.name) + '"' + (m.is_available && qtyInCart(m.id) < maxQty(m) ? '' : ' disabled') + '>+</button></div></div></div>';
-      }).join('') +
+      }).join('') + upsellHTML() +
       '<div class="stack" style="margin-top:12px">' + typeBlock +
         '<label class="field"><span>' + esc(t.globalNote) + '</span><textarea class="input" id="globalNote" maxlength="500">' + esc(lsGet('gahc_note_' + state.outlet, '') || '') + '</textarea></label>' +
       '</div>' +
@@ -746,7 +925,8 @@
     if (!state.orders.length) { el.innerHTML = '<div class="empty"><div class="big">🧾</div>' + esc(t.noOrders) + '</div>'; return; }
     var stepIdx = { NEW: 1, VHP_INPUTTED: 2, COMPLETED: 3, CANCELLED: 0 };
     el.innerHTML = state.orders.map(function (o) {
-      var steps = o.status === 'CANCELLED' ? '' : '<div class="status-steps">' + [1, 2, 3].map(function (i) { return '<i class="' + (stepIdx[o.status] >= i ? 'on' : '') + '"></i>'; }).join('') + '</div>';
+      var active = o.status === 'NEW' || o.status === 'VHP_INPUTTED';
+      var steps = o.status === 'CANCELLED' ? '' : active ? timelineHTML(stepIdx[o.status]) : '<div class="status-steps">' + [1, 2, 3].map(function (i) { return '<i class="' + (stepIdx[o.status] >= i ? 'on' : '') + '"></i>'; }).join('') + '</div>';
       return '<div class="order-card">' +
         '<div class="row"><strong class="spacer">' + esc(o.order_code) + '</strong>' + statusBadge(o.status) + '</div>' +
         '<div class="small muted">' + esc(o.outlet_name) + ' · ' + esc(o.order_type === 'Room Service' ? T().room2 + ' ' + (o.room_number || '') : o.order_type) + ' · ' + esc(dt(o.created_at)) + '</div>' +
@@ -759,8 +939,32 @@
         '<div class="summary small"><div class="line"><span>' + esc(t.subtotal) + '</span><span>' + fmt(o.subtotal) + '</span></div>' +
         '<div class="line"><span>' + esc(t.taxService) + '</span><span>' + fmt(o.tax_service_amount) + '</span></div>' +
         '<div class="line total"><span>' + esc(t.total) + '</span><span>' + fmt(o.grand_total) + '</span></div></div>' +
+        '<button type="button" class="btn ghost block reorder" data-action="reorder" data-id="' + o.id + '" aria-label="' + esc(t.reorder + ' ' + o.order_code) + '">↻ ' + esc(t.reorder) + '</button>' +
       '</div>';
     }).join('');
+  }
+  function timelineHTML(step) {
+    var t = T();
+    return '<ol class="timeline" aria-label="' + esc(t.statusLabel) + '">' + t.steps.map(function (s, i) {
+      var on = i < step;
+      return '<li class="' + (on ? 'on' : '') + '"' + (i === step - 1 ? ' aria-current="step"' : '') + '><span class="dot" aria-hidden="true">' + (on ? '✓' : i + 1) + '</span>' +
+        '<div><div class="tl-t">' + esc(s[0]) + '</div><div class="tl-s">' + esc(on ? s[1] : t.notYet) + '</div></div></li>';
+    }).join('') + '</ol>';
+  }
+  /** Masukkan lagi isi pesanan lama ke keranjang (harga & stok terbaru), lalu buka keranjang untuk diperiksa tamu. */
+  function reorder(id) {
+    var t = T(), o = state.orders.filter(function (x) { return x.id === id; })[0];
+    if (!o) return;
+    if (!isOpen()) { toast(t.closedCannotOrder, 'err'); return; }
+    var added = 0, skipped = [];
+    o.items.forEach(function (it) {
+      if (it.menu_id !== null && addLine(it.menu_id, it.qty, it.item_note)) added++;
+      else skipped.push(it.menu_name);
+    });
+    if (!added) { toast(t.reorderNone, 'err'); return; }
+    renderCartBar();
+    openCart();
+    if (skipped.length) toast(t.reorderSkip(skipped.join(', ')), 'err');
   }
   function startOrdersPolling() {
     clearInterval(ordersTimer);
@@ -858,8 +1062,23 @@
         if (state.view === 'orders') loadOrders();
         window.scrollTo(0, 0);
         break;
-      case 'cat': state.category = el.getAttribute('data-cat'); renderMain(); break;
-      case 'inc': addToCart(Number(el.getAttribute('data-id')), 1); break;
+      case 'cat': jumpToCategory(el.getAttribute('data-cat')); break;
+      case 'inc': {
+        var card = el.closest('.menu-card');
+        var before = qtyInCart(Number(el.getAttribute('data-id')));
+        var src = flySource(card && card.querySelector('.thumb'));
+        addToCart(Number(el.getAttribute('data-id')), 1);
+        if (qtyInCart(Number(el.getAttribute('data-id'))) > before) { if (before) pulseCart(); else flyToCart(src); }
+        break;
+      }
+      case 'detail': openDetail(Number(el.getAttribute('data-id'))); break;
+      case 'close-detail': closeDetail(); break;
+      case 'dv-dec': if (detail) { detail.qty -= 1; updateDetail(); } break;
+      case 'dv-inc': if (detail) { detail.qty += 1; updateDetail(); } break;
+      case 'dv-note': toggleDetailNote(el); break;
+      case 'dv-add': addFromDetail(); break;
+      case 'upsell': addToCart(Number(el.getAttribute('data-id')), 1); renderCartContent(); break;
+      case 'reorder': reorder(Number(el.getAttribute('data-id'))); break;
       case 'dec': addToCart(Number(el.getAttribute('data-id')), -1); break;
       case 'open-cart': openCart(); break;
       case 'close-cart': closeCart(); break;

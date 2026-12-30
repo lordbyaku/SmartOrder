@@ -54,6 +54,32 @@ function parse_stock($v): ?int
     return (int) $v;
 }
 
+/** "Udang, Telur" → ['Udang', 'Telur'] (kosong → []). */
+function split_tags($v): array
+{
+    return array_values(array_filter(array_map('trim', explode(',', (string) $v)), static fn($x) => $x !== ''));
+}
+
+/** Rapikan input daftar dipisah koma / baris baru: buang kosong & dobel, maks 8 isian @40 huruf. Kosong → NULL. */
+function parse_tags($v, string $label): ?string
+{
+    $out = [];
+    foreach (preg_split('/[,\r\n]+/u', is_string($v) ? $v : '') ?: [] as $t) {
+        $t = str_input($t, 200);
+        if ($t === '') {
+            continue;
+        }
+        if (mb_strlen($t, 'UTF-8') > 40) {
+            json_error($label . ': tiap isian maksimal 40 huruf (pisahkan dengan koma).', 422);
+        }
+        $out[mb_strtolower($t, 'UTF-8')] ??= $t;
+    }
+    if (count($out) > 8) {
+        json_error($label . ': maksimal 8 isian.', 422);
+    }
+    return $out ? implode(', ', $out) : null;
+}
+
 function load_outlet_setting(PDO $pdo, string $outlet): array
 {
     $st = $pdo->prepare('SELECT * FROM outlet_settings WHERE outlet_name = ?');
@@ -103,6 +129,9 @@ function fetch_master_menus(PDO $pdo, ?int $onlyId = null): array
             'image_url' => $m['image_url'],
             'is_available' => (int) $m['is_available'] === 1,
             'stock_qty' => stock_value($m['stock_qty']),
+            'is_favorite' => (int) $m['is_favorite'] === 1,
+            'allergens' => $m['allergens'],
+            'quick_notes' => $m['quick_notes'],
             'outlets' => $outlets,
             'outlet_prices' => (object) $outletPrices,
             'updated_at' => $m['updated_at'],
@@ -152,7 +181,7 @@ if ($method === 'GET') {
             json_error('Outlet tidak dikenal.', 404);
         }
         $st = $pdo->prepare('SELECT m.id, m.name, m.category, m.description, m.image_url, m.is_available, m.stock_qty,
-                                    m.tax_service_rate, COALESCE(mo.custom_price, m.base_price) AS effective_price
+                                    m.is_favorite, m.allergens, m.quick_notes, m.tax_service_rate, COALESCE(mo.custom_price, m.base_price) AS effective_price
                              FROM menus m
                              INNER JOIN menu_outlets mo ON mo.menu_id = m.id AND mo.outlet_name = ?' . CATEGORY_JOIN_SQL . '
                              ORDER BY ' . CATEGORY_ORDER_SQL . ', m.name');
@@ -168,6 +197,9 @@ if ($method === 'GET') {
                 // stok 0 = habis otomatis
                 'is_available' => (int) $m['is_available'] === 1 && ($stock === null || $stock > 0),
                 'stock' => $stock,
+                'is_favorite' => (int) $m['is_favorite'] === 1,
+                'allergens' => split_tags($m['allergens']),
+                'quick_notes' => split_tags($m['quick_notes']),
                 'price' => money($m['effective_price']),
                 'tax_service_rate' => money($m['tax_service_rate']),
             ];
@@ -297,6 +329,17 @@ if ($method === 'POST' || $method === 'PUT') {
     $image = sanitize_image_url($in['image_url'] ?? '');
     $available = !empty($in['is_available']) ? 1 : 0;
     $outlets = parse_outlet_list($in['outlets'] ?? []);
+    // Kolom opsional: hanya diubah bila dikirim (dashboard versi lama yang masih terbuka tidak menghapus isinya).
+    $extra = [];
+    if (array_key_exists('is_favorite', $in)) {
+        $extra['is_favorite'] = !empty($in['is_favorite']) ? 1 : 0;
+    }
+    if (array_key_exists('allergens', $in)) {
+        $extra['allergens'] = parse_tags($in['allergens'], 'Info bahan');
+    }
+    if (array_key_exists('quick_notes', $in)) {
+        $extra['quick_notes'] = parse_tags($in['quick_notes'], 'Catatan cepat');
+    }
 
     if (mb_strlen($name, 'UTF-8') < 2) {
         json_error('Nama menu wajib diisi.', 422);
@@ -335,6 +378,10 @@ if ($method === 'POST' || $method === 'PUT') {
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
             ->execute([$vhp ?: null, $name, $category, money($basePrice), money($rate), $desc ?: null, $image, $available, $stock]);
         $id = (int) $pdo->lastInsertId();
+    }
+    if ($extra) {
+        $pdo->prepare('UPDATE menus SET ' . implode(', ', array_map(static fn($c) => $c . ' = ?', array_keys($extra))) . ' WHERE id = ?')
+            ->execute([...array_values($extra), $id]);
     }
 
     // Sinkronkan menu_outlets: hapus yang tidak dicentang, upsert yang dicentang.
